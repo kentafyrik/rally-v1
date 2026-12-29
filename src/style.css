@@ -39,7 +39,7 @@ nav button[data-key]::after{content:attr(data-key);position:absolute;font-size:1
 #time span{color:#bdc9d9;font-size:.72em}
 .progress{height:3px;background:#eaf0ff4d}
 #help,#toast{position:absolute;left:50%;transform:translateX(-50%);background:#08101dbd;border:1px solid #c3d6ec2b;backdrop-filter:blur(10px);border-radius:12px;white-space:nowrap;transition:opacity .4s}
-#help{bottom:var(--bottom);display:flex;gap:20px;padding:13px 18px;font-size:13px;color:#dce7f5}
+#help{bottom:max(12px,env(safe-area-inset-bottom));display:flex;gap:20px;padding:8px 15px;font-size:13px;color:#dce7f5}
 kbd{display:inline-block;font:600 12px 'Exo 2';min-width:23px;text-align:center;border:1px solid #ffffff54;background:#e5efff16;margin-right:2px;border-radius:4px;padding:3px 6px;color:white}
 kbd:last-child{margin-right:6px}
 #toast{top:calc(var(--top) + 88px);padding:9px 17px;opacity:0}

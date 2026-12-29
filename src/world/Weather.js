@@ -30,14 +30,14 @@ function skyDome(scene) {
     varying vec3 dir;
     void main(){
       vec3 view=normalize(dir);
-      vec3 moon=normalize(vec3(.12,.215,-1.));
+      vec3 moon=normalize(vec3(.12,.125,-1.));
       float d=length(moon-view);
       float h=max(0.,view.y);
       vec3 tex=texture2D(clouds,vec2(atan(view.x,-view.z)*.15915+.5,sqrt(h))).rgb;
       vec3 tint=vec3(.34,.59,1.);
       vec3 col=mix(haze,vec3(.002,.005,.018),smoothstep(0.,.65,h));
       col+=tint*(.05*tex.g*tex.g+.44*pow(max(0.,tex.r-tex.g),2.));
-      col+=tint*(.012/(d+.014))*(.28+tex.g);
+      col+=tint*(.003/(d+.014))*(.28+tex.g);
       col+=vec3(.69,.84,1.)*(1.-smoothstep(.019,.021,d))*(4.-tex.g*2.);
       gl_FragColor=vec4(mix(haze,col,smoothstep(.0,.11,h)),1.);
       #include <tonemapping_fragment>
@@ -91,9 +91,10 @@ function particles(scene,sprite,size,count) {
 
 export class Weather {
   constructor(scene,mobile) {
-    scene.fog = new T.FogExp2(0x25354c,.0105)
-    scene.add(new T.HemisphereLight(0xa4c7ff,0x46556d,.37))
-    const moon = new T.DirectionalLight(0xaacfff,.28)
+    scene.background = new T.Color('#04060a')
+    scene.fog = new T.FogExp2('#04060a',.017)
+    scene.add(new T.HemisphereLight(0xa4c7ff,0x46556d,.05))
+    const moon = new T.DirectionalLight(0xaacfff,.095)
     moon.position.set(30,60,-40)
     scene.add(moon)
     this.sky=skyDome(scene)
@@ -109,7 +110,7 @@ export class Weather {
   }
 
   update(dt,car,vehicle,lights,camera) {
-    this.sky.position.copy(camera.position)
+    camera.getWorldPosition(this.sky.position)
     const {attr:a,light} = this.flakes
     const pos=car.position
     const heading=new T.Vector3(0,0,-1).applyQuaternion(car.quaternion)
@@ -124,7 +125,7 @@ export class Weather {
       if(y< -2)y+=15
       if(y>13)y-=15
       const along=heading.x*x+heading.z*z
-      const spread = along*(lights===2 ? .31 : .5)
+      const spread = along*(lights===2 ? .34 : .5)
       const beam = lights && along>1 && Math.abs(y)<spread*.65+1 && Math.abs(x*heading.z-z*heading.x)<spread+1
       a.setXYZ(i,x+pos.x,y+pos.y,z+pos.z)
       light.setX(i,(beam ? .88:.31)*Math.max(0,1-(x*x+z*z)/855)*(1-i%5*.12))

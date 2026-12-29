@@ -2,15 +2,15 @@ import * as T from 'three'
 import { filtered } from '../world/textures.js'
 import { group, part, box, paint } from './model.js'
 
-const width=1.96, height=1.08
-const pivots=[-.855,-.014]
+const width=1.41, height=.797
+const pivots=[-.607,-.014]
 const px=640
 const cycle=3.8, sweep=1.32, park=.018
 
 export class Windshield {
   constructor(parent) {
-    const frame=group(parent,0,.394,-.958)
-    frame.rotation.x=.89
+    const frame=group(parent,0,.324,-.791)
+    frame.rotation.x=1.04
     const canvas=document.createElement('canvas')
     canvas.width=Math.round(width*px)
     canvas.height=Math.round(height*px)
@@ -22,7 +22,8 @@ export class Windshield {
     glass.renderOrder=8
     const rubber=paint(0x090b0e), steel=paint(0x39414c,.4)
     this.arms=pivots.map((x,i)=>{
-      const pivot=group(frame,x,.012,-.018-i*.017)
+      const pivot=group(frame,x,.012,-.012-i*.011)
+      pivot.scale.setScalar(.72)
       box(pivot,steel,[.57,.014,.016],[.28,0,0])
       box(pivot,rubber,[.654,.024,.018],[.536,.022,0])
       box(pivot,steel,[.125,.031,.023],[.53,.018,0])
@@ -35,7 +36,7 @@ export class Windshield {
     this.streaks=[]
   }
 
-  update(dt,enabled,speed,visible,lights) {
+  update(dt,enabled,speed,lights) {
     // Start immediately, then park between full out-and-back sweeps.
     this.elapsed+=dt
     if(enabled) this.elapsed%=cycle
@@ -44,11 +45,6 @@ export class Windshield {
     const angle=park+.794*(1-Math.cos(phase))
     this.arms.forEach(arm=>arm.rotation.z=angle)
     this.velocity=this.elapsed<sweep ? Math.abs(Math.sin(phase)) : 0
-    if(!visible) {
-      this.drops.length=this.streaks.length=0
-      this.angle=angle
-      return
-    }
     this.tick+=dt
     if(this.tick<1/35) return
     const delta=Math.min(this.tick,.1)
@@ -66,11 +62,11 @@ export class Windshield {
       if(s.life<=0)return false
       for(const x of pivots) {
         c.strokeStyle='rgba(208,228,255,'+(.047*s.life)+')'
-        c.lineWidth=.64
-        c.beginPath(); c.arc(x,0,.537,s.lo,s.hi); c.stroke()
+        c.lineWidth=.46
+        c.beginPath(); c.arc(x,0,.387,s.lo,s.hi); c.stroke()
         c.lineWidth=.002
         c.strokeStyle='rgba(208,228,255,'+(.13*s.life)+')'
-        for(const r of [.28,.68,.85]) {c.beginPath();c.arc(x,0,r,s.lo,s.hi);c.stroke()}
+        for(const r of [.20,.49,.61]) {c.beginPath();c.arc(x,0,r,s.lo,s.hi);c.stroke()}
       }
       return true
     })
@@ -84,7 +80,7 @@ export class Windshield {
       if(d.age>3 || d.y<0)return false
       if(hi>lo && pivots.some(x=>{
         const a=Math.atan2(d.y,d.x-x),r=Math.hypot(d.x-x,d.y)
-        return a>=lo-.036 && a<=hi+.036 && r>.205 && r<.875
+        return a>=lo-.036 && a<=hi+.036 && r>.148 && r<.63
       }))return false
       const ice=1-T.MathUtils.smoothstep(d.age,d.stick,d.stick+.36)
       const r=d.r*(.45+.55*ice)

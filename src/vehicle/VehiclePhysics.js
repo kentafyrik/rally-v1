@@ -67,7 +67,7 @@ export class VehiclePhysics {
     this.body.setLinvel(zero,true)
     this.body.setAngvel(zero,true)
     Object.assign(this,{gear:1,rpm:950,shift:0,steer:0,speed:0,forwardSpeed:0,align:0,
-      throttle:0,hand:0,turnLoad:0,accel:0,reverseTime:0,bank:0,brake:0})
+      throttle:0,hand:0,turnLoad:0,slip:0,accel:0,reverseTime:0,bank:0,brake:0})
     for (const w of this.wheels) Object.assign(w,{omega:0,spin:0,length:.32,snowDepth:0,spray:0,slipRatio:0,slipAngle:0})
   }
 
@@ -137,6 +137,7 @@ export class VehiclePhysics {
     // wheel to its partner without changing net torque at the axle.
     const transfer = clamp((this.rear[1].omega-this.rear[0].omega)*65,-500,500)
     const beta = Math.atan2(velocity.dot(right),Math.max(4,Math.abs(speed)))
+    this.slip = damp(this.slip,beta,6,dt)
     const counter = smoothstep(this.steer*Math.sign(beta),0,.1)*smoothstep(Math.abs(beta),.04,.24)
     const autoHold = Math.abs(speed)<.35 && this.throttle<.015 && !input.gas && !input.brake
     let align = 0, lateral = 0, bank = 0

@@ -1,10 +1,10 @@
 const $=id=>document.getElementById(id)
-const mappings={KeyR:'reset',KeyC:'camera',KeyK:'wipe',KeyL:'light',KeyM:'sound',Escape:'settings'}
+const mappings={KeyR:'reset',KeyK:'wipe',KeyL:'light',KeyM:'sound',Escape:'settings'}
 const defaults={pad:-1,dead:.045,angle:900,steer:'axis:0',gas:'button:7',brake:'button:6',
-  hand:'button:0',light:'button:12',wipe:'button:13',camera:'button:3',reset:'button:9',
+  hand:'button:0',light:'button:12',wipe:'button:13',reset:'button:9',
   sound:'',settings:'button:8'}
 const labels={steer:'Руль',gas:'Газ',brake:'Тормоз / назад',hand:'Ручник',light:'Фары',
-  wipe:'Дворники',camera:'Камера',reset:'Сброс',sound:'Звук',settings:'Настройки'}
+  wipe:'Дворники',reset:'Сброс',sound:'Звук',settings:'Настройки'}
 const actions=Object.values(mappings)
 const key='polar.controls.v1'
 const pads=()=>Array.from(navigator.getGamepads?.()??[]).filter(Boolean)

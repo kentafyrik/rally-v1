@@ -6,7 +6,14 @@ import { Forest } from './world/Forest.js'
 import { Weather } from './world/Weather.js'
 import { VehiclePhysics, fixedStep } from './vehicle/VehiclePhysics.js'
 import { CarInterior } from './vehicle/CarInterior.js'
-import { exterior } from './vehicle/model.js'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
+import { graphicsProfile, loadAssets } from './assets.js'
+import { Roadside } from './world/Roadside.js'
+import { Headlights } from './vehicle/model.js'
 import { InputManager } from './input/InputManager.js'
 import { EngineAudio } from './Audio.js'
 import { Hud } from './Hud.js'
@@ -15,49 +22,51 @@ const V=T.Vector3
 const loading=document.querySelector('#loading')
 
 async function start() {
-  const mobile=matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints>1
+  const profile=graphicsProfile(navigator.userAgent)
+  const mobile=profile==='mobile'
   const renderer=new T.WebGLRenderer({
-    canvas:document.querySelector('#game'),antialias:true,powerPreference:'high-performance',alpha:false
+    canvas:document.querySelector('#game'),powerPreference:'high-performance',alpha:false
   })
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.02
-  renderer.shadowMap.enabled=true
-  renderer.shadowMap.type=T.PCFSoftShadowMap
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(64,1,.035,310)
+  const composer=new EffectComposer(renderer)
+  composer.addPass(new RenderPass(scene,camera))
+  composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.225,.38,.85))
+  composer.addPass(new OutputPass())
+  composer.addPass(new FXAAPass())
   function resize() {
     camera.aspect=innerWidth/innerHeight
-    camera.fov=T.MathUtils.clamp(64+(1.45-camera.aspect)*21,61,88)
+    camera.fov=T.MathUtils.clamp(77+(1.45-camera.aspect)*18,71,89)
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
+    const ratio=Math.min(window.devicePixelRatio,mobile?1.25:1.6)
+    renderer.setPixelRatio(ratio)
+    composer.setPixelRatio(ratio)
+    composer.setSize(innerWidth,innerHeight)
     renderer.setSize(innerWidth,innerHeight,false)
   }
   resize()
   window.addEventListener('resize',resize)
   const audio=new EngineAudio()
-  await RAPIER.init()
+  const [assets]=await Promise.all([loadAssets(profile),RAPIER.init()])
   const world=new RAPIER.World(new V(0,-9.81,0))
-  const track=new Track(scene,world,mobile)
-  const forest=new Forest(scene,world,track,mobile)
+  const track=new Track(scene,world,assets)
+  const forest=new Forest(scene,world,track,mobile,assets.fir)
   const weather=new Weather(scene,mobile)
   const vehicle=new VehiclePhysics(world,track)
   const car=new T.Group()
   scene.add(car)
-  const interior=new CarInterior(car)
-  const updateBody=exterior(car,mobile)
-  if(import.meta.env.VITE_INTERIOR_GLB) {
-    interior.load(new URL(import.meta.env.VITE_INTERIOR_GLB,document.baseURI).href)
-      .catch(error=>console.warn('Не удалось загрузить внешний салон',error))
-  }
+  const interior=new CarInterior(car,assets.bmw)
+  const headlights=new Headlights(car)
+  const roadside=new Roadside(scene,track,assets,headlights.beams)
   const hud=new Hud(track)
-  const state={lights:1,wipers:false,inside:true,audio}
+  const state={lights:1,wipers:false,audio}
   hud.switches(state)
-  let snap=true
   const input=new InputManager(action=>{
     switch(action) {
       case 'reset':
         vehicle.reset()
-        snap=true
         hud.toast('Автомобиль на трассе')
         break
       case 'light':
@@ -67,10 +76,6 @@ async function start() {
       case 'wipe':
         state.wipers=!state.wipers
         hud.toast(state.wipers?'Дворники включены':'Дворники выключены')
-        break
-      case 'camera':
-        state.inside=!state.inside
-        snap=true
         break
       case 'sound':
         audio.enabled=!audio.enabled
@@ -82,22 +87,12 @@ async function start() {
   // Establish the fixed collider query pipeline before the first suspension cast.
   world.step()
   vehicle.reset(0)
-  const offset=new V(),target=new V(),sight=new T.Quaternion()
-  function view(dt,time) {
-    const {turnLoad,accel,speed}=vehicle
-    if(state.inside) {
-      const shake=Math.min(1,speed*.029)*(.0014+vehicle.bank*.005+Math.abs(turnLoad)*.00025)
-      offset.set(-.36-turnLoad*.003,.683+shake*Math.sin(time*57),.24+accel*.0035)
-      camera.position.copy(offset.applyQuaternion(car.quaternion)).add(car.position)
-      sight.setFromEuler(new T.Euler(-.13+accel*.002+shake*Math.sin(time*38),-.002*turnLoad,.0024*turnLoad,'YXZ'))
-      camera.quaternion.copy(car.quaternion).multiply(sight)
-    } else {
-      offset.set(0,2.12,6.15+Math.min(speed*.022,1)).applyQuaternion(car.quaternion).add(car.position)
-      camera.position.lerp(offset,snap?1:1-Math.exp(-dt*11))
-      target.set(0,.45,-3.65).applyQuaternion(car.quaternion).add(car.position)
-      camera.lookAt(target)
-    }
-    snap=false
+  car.add(camera)
+  function view(time) {
+    const {turnLoad,accel,speed,slip}=vehicle
+    const shake=Math.min(1,speed*.029)*(.0014+vehicle.bank*.005+Math.abs(turnLoad)*.00025)
+    camera.position.set(-.369-turnLoad*.002,.606+shake*Math.sin(time*57),.215+accel*.0025)
+    camera.rotation.set(-.159+accel*.002+shake*Math.sin(time*38),-.12*slip,.0024*turnLoad,'YXZ')
   }
 
   let previous=performance.now(),accumulator=0,time=0
@@ -113,7 +108,7 @@ async function start() {
     previous=now
     const commands=input.poll()
     if(input.paused||document.hidden){
-      audio.update(vehicle,0,true,state.inside)
+      audio.update(vehicle,0,true)
       return
     }
     time+=dt
@@ -125,15 +120,16 @@ async function start() {
     }
     car.position.copy(vehicle.body.translation())
     car.quaternion.copy(vehicle.body.rotation())
-    view(dt,time)
-    updateBody(vehicle,state.inside,state.lights)
-    interior.update(vehicle,state.inside,state.wipers,dt,input.config.angle,state.lights)
+    view(time)
+    headlights.update(state.lights)
+    roadside.update(car.position)
+    interior.update(vehicle,state.wipers,dt,input.config.angle,state.lights)
     weather.update(dt,car,vehicle,state.lights,camera)
     track.update(vehicle.index)
-    forest.update(vehicle.index)
-    audio.update(vehicle,interior.glass.velocity,false,state.inside)
+    forest.update(vehicle.index,camera)
+    audio.update(vehicle,interior.glass.velocity,false)
     hud.update(vehicle,car)
-    renderer.render(scene,camera)
+    composer.render(dt)
   }
   frame(performance.now())
   loading.remove()

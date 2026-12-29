@@ -1,6 +1,6 @@
 import * as T from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
-import { snowMaterial } from './textures.js'
+import { snowMaterial } from './Surface.js'
 
 const V = T.Vector3
 const up = new V(0,1,0)
@@ -84,7 +84,7 @@ function route() {
 }
 
 export class Track {
-  constructor(scene, world, mobile) {
+  constructor(scene, world, assets) {
     this.curve = new T.CatmullRomCurve3(route(), true)
     this.curve.arcLengthDivisions = this.curve.points.length*40
     this.length = this.curve.getLength()
@@ -97,13 +97,17 @@ export class Track {
         right, new V().crossVectors(right,forward), forward.clone().negate()))
       return {p, forward, right, rotation, i}
     })
+    for (const s of this.samples) {
+      const delta = this.at(s.i+5).forward.clone().sub(this.at(s.i-5).forward)
+      s.bend = T.MathUtils.clamp(delta.dot(s.right)*38/(10*this.step),-1,1)
+    }
     const road = [1.7,3.3,bankStart]
     const extent = 19
     const half = [...road,5,5.4,5.8,6.15,bankCrest,6.8,7.15,bankEdge,9,12,extent]
     const symmetric = xs => [...xs.map(x=>-x).reverse(),0,...xs]
     const offsets = symmetric(half)
     const groundOffsets = symmetric([...road,extent])
-    const positions = [], ground = [], uv = [], colors = []
+    const positions = [], ground = [], uv = [], bends = [], colors = []
     const stride = offsets.length
     for (let i=0; i<=this.count; i++) {
       const s = this.at(i)
@@ -123,7 +127,8 @@ export class Track {
         const v = s.p.clone().addScaledVector(s.right,x + (shoulder-back)*.1*Math.cos(s.i*.23+side))
         v.y += mound + roadTexture(s.i,x)
         positions.push(v.x,v.y,v.z)
-        uv.push(.5+T.MathUtils.clamp(x,-7,7)/14 + Math.max(0,Math.abs(x)-7)*side*.007, distance/22)
+        uv.push(x,distance)
+        bends.push(s.bend)
         const shade = 1 - .56*T.MathUtils.smoothstep(Math.abs(x),6,10) - shoulder*.8*Math.abs(ripple)
         colors.push(shade,shade,shade)
       })
@@ -131,13 +136,14 @@ export class Track {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+    geo.setAttribute('bend',new T.Float32BufferAttribute(bends,1))
     geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     geo.setIndex(new T.BufferAttribute(stripIndices(this.count,stride),1))
     geo.computeVertexNormals()
     // Two ranges share the same GPU buffers when crossing the start/finish seam.
     this.segments = []
     this.indicesPerStep = (stride-1)*6
-    const surface = new T.Mesh(geo,snowMaterial(mobile))
+    const surface = new T.Mesh(geo,assets ? snowMaterial(assets) : undefined)
     surface.receiveShadow = true
     const wrapGeo = new T.BufferGeometry()
     for(const [name,attr] of Object.entries(geo.attributes)) wrapGeo.setAttribute(name,attr)

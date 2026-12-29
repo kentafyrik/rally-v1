@@ -9,7 +9,7 @@ import { VehiclePhysics, fixedStep } from '../src/vehicle/VehiclePhysics.js'
 await RAPIER.init()
 const gravity = new T.Vector3(0,-9.81,0)
 const world = new RAPIER.World(gravity)
-const track = new Track(new T.Scene(),world,true)
+const track = new Track(new T.Scene(),world)
 const car = new VehiclePhysics(world,track)
 world.step()
 

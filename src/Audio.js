@@ -49,18 +49,18 @@ export class EngineAudio {
     this.intake=noise(160,1.5)
   }
 
-  update(vehicle,sweep,paused,inside) {
+  update(vehicle,sweep,paused) {
     if(!this.context)return
     const set=(p,v)=>p.setTargetAtTime(v,this.context.currentTime,.045)
     const {rpm,throttle,bank,speed}=vehicle
-    set(this.master.gain,this.enabled&&!paused?(inside ? .51:.69):0)
+    set(this.master.gain,this.enabled&&!paused ? .51 : 0)
     for(const {osc,order} of this.parts)set(osc.frequency,order*rpm/60)
     set(this.exhaust.frequency,138+rpm*.113+throttle*400)
     set(this.engine.gain,.115+rpm*.000016+throttle*.18)
     set(this.intake.filter.frequency,115+rpm*.046)
     set(this.intake.volume.gain,.09+throttle*.3)
     set(this.road.volume.gain,Math.min(.46,speed*.006+bank*.17))
-    set(this.wiper.volume.gain,inside?sweep*.039:0)
+    set(this.wiper.volume.gain,sweep*.039)
     set(this.wiper.filter.frequency,440+sweep*720)
   }
 }

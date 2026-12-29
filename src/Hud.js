@@ -23,7 +23,6 @@ export class Hud {
     const set=(action,v)=>document.querySelector('[data-action="'+action+'"]').setAttribute('aria-pressed',v)
     set('light',state.lights>0)
     set('wipe',state.wipers)
-    set('camera',!state.inside)
     set('sound',!state.audio.enabled)
     $('waves').setAttribute('d',state.audio.enabled?'M16 8q4 4 0 8m3-11q7 7 0 14':'m16 9 6 6m0-6-6 6')
     $('beam').setAttribute('d',state.lights===2?'M7 6H2m5 4H2m5 4H2m5 4H2':'m7 6-5 2m5 2-5 2m5 2-5 2m5 2-5 2')

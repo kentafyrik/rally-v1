@@ -28,7 +28,7 @@ function setup(){
   globalThis.window=new EventTarget()
   globalThis.document=new EventTarget()
   const elements={}
-  const nav=['light','wipe','reset','camera','sound','settings'].map(name=>new Control(name))
+  const nav=['light','wipe','reset','sound','settings'].map(name=>new Control(name))
   document.querySelectorAll=()=>nav
   document.getElementById=id=>elements[id]??=new Control()
   const actions=[]
@@ -62,7 +62,7 @@ test('touch fallback releases only the missing finger, even on the same pedal',(
 
 test('rapid taps trigger one action each and interruptions clear all held controls',()=>{
   const {input,down,actions}=setup()
-  for(const name of ['light','wipe','reset','camera','sound']){
+  for(const name of ['light','wipe','reset','sound']){
     for(const type of ['pointerup','pointercancel','lostpointercapture']){
       down(name,7)
       emit(window,type,{pointerId:7})
@@ -97,4 +97,11 @@ test('poll repairs stale captures and visual state without clearing keyboard or 
   assert.equal(commands.hand,1)
   assert.equal(input.activePointers.size,0)
   assert.ok(Object.values(input.controls).every(el=>!el.pressed))
+})
+
+test('C no longer changes the camera',()=>{
+  const {input,actions}=setup()
+  emit(window,'keydown',{code:'KeyC'})
+  assert.deepEqual(actions,[])
+  assert.equal(input.controls.camera,undefined)
 })
