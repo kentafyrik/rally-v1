@@ -4,27 +4,70 @@ import { snowMaterial } from './textures.js'
 
 const V = T.Vector3
 const up = new V(0,1,0)
-// x, altitude, z in metres. Short knots at the apex keep tight bends round.
-const route = [
-  [0,0,0],[2,0,-39],[18,1,-79],[75,4,-136],[126,7,-211],
-  [143,10,-314],[117,12,-451],[119,10,-522],[181,6,-611],
-  [286,2,-644],[492,-4,-644],[753,-10,-629],[909,-12,-611],
-  [1008,-8,-550],[1053,-5,-427],[1035,1,-334],[978,4,-283],
-  [948,6,-277],[921,7,-293],[916,8,-318],[940,9,-356],
-  [944,11,-408],[890,14,-456],[799,15,-458],[730,11,-396],
-  [697,6,-264],[640,3,-192],[582,-1,-167],[526,-2,-180],
-  [466,1,-241],[393,4,-260],[332,8,-222],[322,10,-164],
-  [361,12,-105],[496,15,-28],[690,13,36],[888,7,60],[1004,4,118],
-  [1068,0,235],[1060,-6,363],[973,-8,463],[794,-7,496],
-  [608,-3,491],[509,0,454],[465,5,385],[466,8,317],[509,9,268],
-  [520,11,230],[501,12,205],[472,12,201],[423,10,241],
-  [341,5,367],[259,2,418],[128,0,410],[39,-3,347],[1,-3,240],[0,0,75]
-]
+export const bankStart = 4.65, bankCrest = 6.45, bankEdge = 7.5
+
+// Lay out tangent straights and circular bends in metres before sampling the
+// closed spline. Positive turns go right. Keep radii wider than the 19 m mesh.
+function route() {
+  const knots = []
+  let x = 0, z = 0, heading = 0
+  function advance(distance, turn = 0) {
+    const steps = Math.ceil(distance/(turn ? 5 : 14))
+    const delta = turn/steps
+    const chord = turn ? 2*distance/turn*Math.sin(delta/2) : distance/steps
+    for (let i=0; i<steps; i++) {
+      const altitude = 7*Math.sin(x/245) + 4*Math.sin(z/170) + 2*Math.sin((x-z)/110)
+      knots.push(new V(x,altitude,z))
+      x += chord*Math.sin(heading+delta/2)
+      z -= chord*Math.cos(heading+delta/2)
+      heading += delta
+    }
+  }
+  function bend(degrees,radius) {
+    const turn = T.MathUtils.degToRad(degrees)
+    advance(Math.abs(turn)*radius,turn)
+  }
+
+  advance(660)
+  bend(90,47)
+  advance(65)
+  for (const angle of [-45,90,-90,90,-45]) bend(angle,65)
+  advance(65)
+  bend(180,26)
+  advance(200)
+  bend(-180,27)
+
+  advance(540)
+  bend(60,235)
+  advance(105)
+  bend(-60,235)
+  advance(350)
+  bend(90,51)
+  advance(95)
+  bend(90,38)
+  advance(120)
+  bend(-180,25)
+  advance(185)
+  bend(90,46)
+  advance(105)
+  bend(90,49)
+
+  advance(600)
+  for (const angle of [60,-120,120,-60]) bend(angle,57)
+  advance(60)
+  bend(-90,45)
+  advance(96)
+  bend(90,41)
+  advance(x-220)
+  bend(90,220)
+  advance(z)
+  return knots
+}
 
 export class Track {
   constructor(scene, world, mobile) {
-    this.curve = new T.CatmullRomCurve3(route.map(p=>new V(...p)), true)
-    this.curve.arcLengthDivisions = 12000
+    this.curve = new T.CatmullRomCurve3(route(), true)
+    this.curve.arcLengthDivisions = this.curve.points.length*40
     this.length = this.curve.getLength()
     this.count = Math.ceil(this.length/1.6)
     this.step = this.length/this.count
@@ -35,7 +78,8 @@ export class Track {
         right, new V().crossVectors(right,forward), forward.clone().negate()))
       return {p, forward, right, rotation, i}
     })
-    const offsets = [-19,-11,-8,-7,-6.5,-5.85,-5.25,-4.7,-3.3,-1.7,0,1.7,3.3,4.7,5.25,5.85,6.5,7,8,11,19]
+    const half = [1.7,3.3,bankStart,5,5.4,5.8,6.15,bankCrest,6.8,7.15,bankEdge,9,12,19]
+    const offsets = [...half.map(x=>-x).reverse(),0,...half]
     const positions = [], uv = [], indices = [], colors = []
     const stride = offsets.length
     for (let i=0; i<=this.count; i++) {
@@ -43,10 +87,12 @@ export class Track {
       const distance = i*this.step
       offsets.forEach((x,j)=>{
         const side = Math.sign(x)
-        const shoulder = T.MathUtils.smoothstep(Math.abs(x),4.65,6.75)
-        const ripple = Math.sin(s.i*.39+side)*.08 + Math.sin(s.i*1.9+x)*.046
-        const mound = shoulder*(.35+ripple+.1*Math.cos(x*1.91))
-        const v = s.p.clone().addScaledVector(s.right,x + shoulder*.24*Math.cos(s.i*.36+x))
+        const edge = Math.abs(x)
+        const shoulder = T.MathUtils.smoothstep(edge,bankStart,bankCrest)
+        const back = T.MathUtils.smoothstep(edge,bankCrest,bankEdge)
+        const ripple = Math.sin(s.i*.19+side)*.035 + Math.sin(s.i*.73+x)*.019
+        const mound = shoulder*(.65+ripple) - .21*back
+        const v = s.p.clone().addScaledVector(s.right,x + (shoulder-back)*.1*Math.cos(s.i*.23+side))
         v.y += mound + Math.sin(s.i*.89+x*.8)*.006 + .009*Math.cos(s.i*.38-x)
         positions.push(v.x,v.y,v.z)
         uv.push(.5+T.MathUtils.clamp(x,-7,7)/14 + Math.max(0,Math.abs(x)-7)*side*.007, distance/22)

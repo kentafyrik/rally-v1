@@ -61,7 +61,7 @@ export function exterior(car,mobile) {
   hood.rotation.x=-.057
   const lamps=[]
   for (const sign of [-1,1]) {
-    const headlight = new T.SpotLight(0xfff1d6,250,90,.51,.62,1.55)
+    const headlight = new T.SpotLight(0xfff1d6,125,45,.48,.68,.86)
     headlight.position.set(.651*sign,.117,-2.26)
     headlight.target.position.set(sign*1.9,-1.06,-25)
     headlight.castShadow=true
@@ -70,7 +70,6 @@ export function exterior(car,mobile) {
     headlight.shadow.bias=-.0004
     headlight.shadow.normalBias=.035
     headlight.shadow.camera.near=.35
-    headlight.shadow.camera.far=75
     car.add(headlight,headlight.target)
     const lens=box(body,lit(0xfff1d6),[.446,.155,.06],[sign*.61,.139,-2.192],.025)
     lamps.push({headlight,lens})
@@ -88,10 +87,11 @@ export function exterior(car,mobile) {
       const {headlight,lens}=lamps[i]
       // Alternate the two shadow maps on small GPUs. Refresh both on beam changes.
       headlight.shadow.needsUpdate=mode!==lastMode || (mode>0 && i===shadowFrame%2)
-      headlight.intensity=[0,470,1280][mode]
-      headlight.distance=mode===2?126:64
-      headlight.angle=mode===2 ? .41:.54
-      headlight.target.position.y=mode===2?-.31:-1.55
+      const high=mode===2
+      headlight.intensity=[0,125,430][mode]
+      headlight.distance=high?120:45
+      headlight.angle=high ? .31:.48
+      headlight.target.position.y=high?-.16:-.74
       lens.material.color.set(mode?0xfff1d6:0x465161)
     }
     lastMode=mode

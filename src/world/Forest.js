@@ -1,5 +1,6 @@
 import * as T from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
+import { bankEdge } from './Track.js'
 import { randomSequence } from './textures.js'
 
 const V = T.Vector3
@@ -68,25 +69,6 @@ function instance(scene,geo,material,capacity) {
   return mesh
 }
 
-function chevron(direction) {
-  const canvas = document.createElement('canvas')
-  canvas.width = 512
-  canvas.height = 256
-  const c = canvas.getContext('2d')
-  c.fillStyle='#e9efed'
-  c.fillRect(0,0,512,256)
-  if (direction<0) { c.translate(512,0); c.scale(-1,1) }
-  for(let x=14;x<510;x+=166) {
-    c.fillStyle='#ea321d'
-    c.beginPath()
-    c.moveTo(x,7); c.lineTo(x+84,7); c.lineTo(x+152,128)
-    c.lineTo(x+84,249); c.lineTo(x,249); c.lineTo(x+68,128); c.fill()
-  }
-  const map = new T.CanvasTexture(canvas)
-  map.colorSpace = T.SRGBColorSpace
-  return new T.MeshStandardMaterial({map,emissiveMap:map,emissive:0x999999,roughness:.52})
-}
-
 export class Forest {
   constructor(scene,world,track,mobile) {
     this.track = track
@@ -100,14 +82,7 @@ export class Forest {
     this.near = [add(conifer(35,true,mobile),treeMat,250),add(conifer(291,true,mobile),treeMat,250)]
     this.far = add(conifer(80,false,mobile),treeMat,1800)
     this.near.forEach(m=>{m.castShadow=true; m.receiveShadow=true})
-    const box = (x,y,z,color,glow=0)=>add(new T.BoxGeometry(x,y,z),
-      new T.MeshStandardMaterial({color,emissive:glow}),160)
-    const poles = box(.085,1.9,.085,0xfafcff)
-    const stripes = box(.094,.34,.094,0xc82c18,0x520600)
-    const reflector = box(.102,.14,.102,0xffc676,0xff6a12)
-    const signs = [add(new T.PlaneGeometry(2.3,1.15),chevron(-1),50),
-      add(new T.PlaneGeometry(2.3,1.15),chevron(1),50)]
-    this.rows = track.samples.map(({i,p,right,forward})=>{
+    this.rows = track.samples.map(({p,right,forward})=>{
       const row = []
       function place(mesh,point,yaw,sx=1,sy=sx) {
         form.position.copy(point)
@@ -119,32 +94,12 @@ export class Forest {
       for(const side of [-1,1]) {
         for(let depth=0; depth<7; depth++) {
           if(random()<(depth===0 ? .43:.52)) continue
-          const distance = 7.5+random()+depth*(2.55+random()*.9)
+          const distance = bankEdge+1+random()*1.2+depth*(2.55+random()*.9)
           const root = p.clone().addScaledVector(right,distance*side).addScaledVector(forward,random()*1.5-.75)
           const scale = .56+random()*.84
           place(this.near[random()<.5?0:1],root,random()*6.28,scale*(.7+random()*.38),scale)
           if(depth<4) world.createCollider(RAPIER.ColliderDesc.cylinder(3,.16*scale)
             .setTranslation(root.x,root.y+2.8,root.z).setCollisionGroups(0x0002ffff))
-        }
-        if (i%9===5) {
-          const edge = p.clone().addScaledVector(right,5.55*side)
-          edge.y+=.92
-          place(poles,edge,0)
-          edge.y+=.35
-          place(stripes,edge,0)
-          edge.y+=.46
-          place(stripes,edge,0)
-          edge.y+=.09
-          place(reflector,edge,0)
-        }
-        const bend = track.at(i+9).forward.dot(right)-track.at(i-9).forward.dot(right)
-        if (i%12===0 && bend*side<-.25) {
-          const edge = p.clone().addScaledVector(right,6.48*side)
-          const yaw = Math.atan2(-forward.x,-forward.z)-side*.32
-          edge.y+=1
-          place(poles,edge,yaw)
-          edge.y+=.84
-          place(signs[side<0?1:0],edge,yaw)
         }
       }
       return row
@@ -160,12 +115,10 @@ export class Forest {
       const row = this.rows[this.track.at(index+k).i]
       for (const item of row) {
         let mesh = item.mesh
-        if (this.near.includes(mesh)) {
-          const e=item.matrix.elements, p=this.track.at(index).p
-          const d2=(p.x-e[12])**2+(p.z-e[14])**2
-          if (d2>range*range*this.track.step**2) continue
-          if (d2>(this.mobile?22:33)**2) mesh=this.far
-        }
+        const e=item.matrix.elements, p=this.track.at(index).p
+        const d2=(p.x-e[12])**2+(p.z-e[14])**2
+        if (d2>range*range*this.track.step**2) continue
+        if (d2>(this.mobile?22:33)**2) mesh=this.far
         if (mesh.count<mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++,item.matrix)
       }
     }

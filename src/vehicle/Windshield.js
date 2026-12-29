@@ -1,21 +1,21 @@
 import * as T from 'three'
+import { filtered } from '../world/textures.js'
 import { group, part, box, paint } from './model.js'
 
 const width=1.96, height=1.08
 const pivots=[-.855,-.014]
-const px=560
+const px=640
+const cycle=3.8, sweep=1.32, park=.018
 
 export class Windshield {
   constructor(parent) {
-    const frame=group(parent,0,.403,-.925)
-    frame.rotation.x=.91
+    const frame=group(parent,0,.394,-.958)
+    frame.rotation.x=.89
     const canvas=document.createElement('canvas')
     canvas.width=Math.round(width*px)
     canvas.height=Math.round(height*px)
     this.ctx=canvas.getContext('2d')
-    this.map=new T.CanvasTexture(canvas)
-    this.map.generateMipmaps=false
-    this.map.minFilter=T.LinearFilter
+    this.map=filtered(new T.CanvasTexture(canvas))
     this.map.colorSpace=T.SRGBColorSpace
     const glass=part(frame,new T.PlaneGeometry(width,height),
       new T.MeshBasicMaterial({map:this.map,transparent:true,depthWrite:false,toneMapped:false}),0,height/2,0)
@@ -29,20 +29,28 @@ export class Windshield {
       return pivot
     })
     this.drops=[]
-    this.phase=this.angle=this.tick=0
+    this.elapsed=cycle
+    this.angle=park
+    this.tick=0
     this.streaks=[]
   }
 
-  update(dt,enabled,speed,visible) {
-    if(enabled || this.phase!==0) {
-      this.phase+=dt*4.56
-      if(this.phase>=Math.PI*2) this.phase=enabled?this.phase%(2*Math.PI):0
-    }
-    const angle=.018+.794*(1-Math.cos(this.phase))
+  update(dt,enabled,speed,visible,lights) {
+    // Start immediately, then park between full out-and-back sweeps.
+    this.elapsed+=dt
+    if(enabled) this.elapsed%=cycle
+    else if(this.elapsed>=sweep) this.elapsed=cycle
+    const phase=Math.min(1,this.elapsed/sweep)*Math.PI*2
+    const angle=park+.794*(1-Math.cos(phase))
     this.arms.forEach(arm=>arm.rotation.z=angle)
-    this.velocity=Math.abs(Math.sin(this.phase))*Number(this.phase>0)
+    this.velocity=this.elapsed<sweep ? Math.abs(Math.sin(phase)) : 0
+    if(!visible) {
+      this.drops.length=this.streaks.length=0
+      this.angle=angle
+      return
+    }
     this.tick+=dt
-    if(!visible || this.tick<1/35) return
+    if(this.tick<1/35) return
     const delta=Math.min(this.tick,.1)
     this.tick=0
     const c=this.ctx
@@ -66,24 +74,41 @@ export class Windshield {
       }
       return true
     })
-    for(let n=Math.random();n<delta*(25+speed*3.5);n++)
-      this.drops.push({x:(Math.random()-.5)*width,y:Math.random()*height,age:0,r:.0014+Math.random()*.004})
+    const brightness=[.48,.88,1][lights]
+    for(let n=Math.random();n<delta*(76+speed*4.5);n++) {
+      this.drops.push({x:(Math.random()-.5)*width,y:Math.random()*height,age:0,
+        r:.0035+Math.random()*.005,stick:.13+Math.random()*.21})
+    }
     this.drops=this.drops.filter(d=>{
       d.age+=delta
-      if(d.age>5)return false
+      if(d.age>3 || d.y<0)return false
       if(hi>lo && pivots.some(x=>{
         const a=Math.atan2(d.y,d.x-x),r=Math.hypot(d.x-x,d.y)
         return a>=lo-.036 && a<=hi+.036 && r>.205 && r<.875
       }))return false
-      const ice=Math.max(0,1-d.age*1.32)
-      const r=d.r*(.54+.65*ice)
-      d.y-=delta*.005*(1-ice)
-      c.fillStyle='rgba(231,245,255,'+(.06+.68*ice)+')'
-      c.beginPath();c.arc(d.x,d.y,r,0,6.29);c.fill()
-      if(!ice) {
-        c.lineWidth=.00115
-        c.strokeStyle='rgba(212,234,255,'+(.42*(1-d.age/5))+')'
-        c.beginPath();c.arc(d.x,d.y,r,1,3.28);c.stroke()
+      const ice=1-T.MathUtils.smoothstep(d.age,d.stick,d.stick+.36)
+      const r=d.r*(.45+.55*ice)
+      d.y-=delta*(.008+.015*speed/50)*(1-ice)
+      const alpha=brightness*(1-T.MathUtils.smoothstep(d.age,1,3))
+      if(ice>0) {
+        // A bright irregular crystal contracts into a bead of meltwater.
+        c.fillStyle='#eff9ff'
+        c.beginPath()
+        for(let i=0;i<12;i++) {
+          const a=d.x*40+i*Math.PI/6
+          const size=r*(i%2 ? .56 : 1)
+          c.lineTo(d.x+size*Math.cos(a),d.y+size*Math.sin(a))
+        }
+        c.globalAlpha=alpha*ice
+        c.fill()
+      }
+      if(ice<1) {
+        c.globalAlpha=alpha*(1-ice)
+        c.fillStyle='rgba(146,183,216,.33)'
+        c.beginPath();c.ellipse(d.x,d.y,r,r*1.2,0,0,Math.PI*2);c.fill()
+        c.lineWidth=.0017
+        c.strokeStyle='rgba(225,244,255,.73)'
+        c.beginPath();c.arc(d.x,d.y,r,.8,2.8);c.stroke()
       }
       return true
     })

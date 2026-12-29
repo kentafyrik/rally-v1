@@ -1,11 +1,12 @@
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js'
+import { filtered } from '../world/textures.js'
 import { Windshield } from './Windshield.js'
 import { group, paint, lit, part, box, bar } from './model.js'
 
 function instrument(parent,x,y,r,max,step,units) {
-  const base=group(parent,x,y,-.614)
+  const base=group(parent,x,y,-.52)
   base.rotation.x=-.19
   const canvas=document.createElement('canvas')
   canvas.width=canvas.height=512
@@ -30,8 +31,8 @@ function instrument(parent,x,y,r,max,step,units) {
     }
   }
   c.fillStyle='#b1c4d9';c.font='bold 23px sans-serif';c.fillText(units,0,83)
-  c.fillStyle='#ffac55';c.font='italic bold 21px sans-serif';c.fillText(max===9?'TWIN TURBO':max===280?'AWD':'●',0,127)
-  const tex=new T.CanvasTexture(canvas)
+  c.fillStyle='#ffac55';c.font='italic bold 21px sans-serif';c.fillText(max===9?'TWIN TURBO':max===280?'RWD':'●',0,127)
+  const tex=filtered(new T.CanvasTexture(canvas))
   tex.colorSpace=T.SRGBColorSpace
   part(base,new T.TorusGeometry(r,.004,7,64),paint(0x777d89,.6),0,0,0)
   part(base,new T.CircleGeometry(r,64),new T.MeshBasicMaterial({map:tex,toneMapped:false}))
@@ -71,10 +72,10 @@ function dashboard(root) {
   box(root,dark,[1.94,.043,.317],[0,.382,-.776],.018)
   box(root,trim,[1.81,.009,.016],[0,.205,-.552],.003)
   box(root,leather,[.63,.29,.242],[-.36,.297,-.753],.058)
-  box(root,dark,[.56,.238,.041],[-.36,.302,-.646],.02)
-  box(root,leather,[.61,.026,.179],[-.36,.435,-.674],.012)
+  box(root,dark,[.56,.238,.041],[-.36,.302,-.568],.02)
+  box(root,leather,[.61,.026,.25],[-.36,.435,-.64],.012)
   const tach=instrument(root,-.456,.327,.094,9,1,'×1000 r/min')
-  const speed=instrument(root,-.264,.327,.094,280,20,'km/h')
+  const speed=instrument(root,-.264,.327,.094,280,40,'km/h')
   const boost=instrument(root,-.594,.309,.042,2,.5,'bar')
   const fuel=instrument(root,-.126,.309,.042,100,25,'FUEL')
   const rack=makeWheel(root,leather,trim)
@@ -114,8 +115,8 @@ function dashboard(root) {
 export class CarInterior {
   constructor(parent) {
     this.root=group(parent)
-    const illumination=new T.PointLight(0x9dbbf0,.19,1.26,1.5)
-    illumination.position.set(-.26,.715,-.124)
+    const illumination=new T.PointLight(0xc8deff,1.95,1.36,1.5)
+    illumination.position.set(-.26,.72,.065)
     this.root.add(illumination)
     this.procedural=group(this.root)
     this.dials=dashboard(this.procedural)
@@ -132,9 +133,9 @@ export class CarInterior {
     } finally { draco.dispose() }
   }
 
-  update(vehicle,inside,wipers,dt,angle) {
+  update(vehicle,inside,wipers,dt,angle,lights) {
     this.root.visible=inside
-    this.glass.update(dt,wipers,vehicle.speed,inside)
+    this.glass.update(dt,wipers,vehicle.speed,inside,lights)
     if(!inside)return
     this.dials(vehicle,angle)
     if(this.customWheel)this.customWheel.rotation.z=-vehicle.steer/.575*angle*Math.PI/360

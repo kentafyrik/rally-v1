@@ -1,5 +1,6 @@
 import * as T from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
+import { bankStart, bankCrest } from '../world/Track.js'
 
 const V = T.Vector3
 const { clamp, damp, smoothstep } = T.MathUtils
@@ -13,7 +14,7 @@ export const fixedStep = 1/120
 // Solve tyre torque and wheel speed together. A free explicit update would
 // alternate between wheelspin and lock at walking speed on a stiff tyre.
 function longitudinal(wheel, speed, limit, torque, brake, dt) {
-  const invInertiaDt = dt/1.78
+  const invInertiaDt = dt/wheel.inertia
   const denom = Math.max(3,Math.abs(speed))
   const free = wheel.omega + torque*invInertiaDt
   const resistance = brake*invInertiaDt
@@ -51,6 +52,7 @@ export class VehiclePhysics {
       this.wheels.push({front, mount:new V(sign*.755,.115,front?-1.26:1.39),
         point:new V(), length:.32, spin:0, omega:0, slipAngle:0, slipRatio:0, spray:0})
     }
+    this.rear = this.wheels.filter(w=>!w.front)
     this.reset(0)
   }
 
@@ -62,7 +64,7 @@ export class VehiclePhysics {
     this.body.setLinvel(zero,true)
     this.body.setAngvel(zero,true)
     Object.assign(this,{gear:1,rpm:950,shift:0,steer:0,speed:0,forwardSpeed:0,align:0,
-      throttle:0,turnLoad:0,accel:0,reverseTime:0,bank:0,brake:0})
+      throttle:0,hand:0,turnLoad:0,accel:0,reverseTime:0,bank:0,brake:0})
     for (const w of this.wheels) Object.assign(w,{omega:0,spin:0,length:.32,spray:0,slipRatio:0,slipAngle:0})
   }
 
@@ -75,22 +77,25 @@ export class VehiclePhysics {
     const reverse = this.gear<0
     const gas = reverse ? input.brake : input.gas
     this.brake = reverse ? input.gas : input.brake
-    const wheelSpeed = this.wheels.reduce((s,w)=>s+Math.abs(w.omega)*(w.front ? .15:.35),0)
+    const wheelSpeed = (Math.abs(this.rear[0].omega)+Math.abs(this.rear[1].omega))*.5
     const roadRPM = Math.abs(speed)*30/(Math.PI*radius)*finalDrive
     this.shift = Math.max(0,this.shift-dt)
     if (!reverse && !this.shift) {
       const last = this.gear
       if (roadRPM*ratios[last-1]>6900 && last<6) this.gear++
-      if (last>1 && roadRPM*ratios[last-1]<3450) this.gear--
+      if (last>1 && roadRPM*ratios[last-1]<(last===2?2350:3450)) this.gear--
       if (last!==this.gear) this.shift=.16
     }
     const ratio = reverse ? 3.6 : ratios[this.gear-1]
-    const rpm = Math.max(930+gas*1350, wheelSpeed*30/Math.PI*finalDrive*ratio)
+    const shaftRPM = wheelSpeed*30/Math.PI*finalDrive*ratio
+    const rpm = Math.max(930+gas*1350, shaftRPM)
+    this.throttle = damp(this.throttle, gas, gas>this.throttle ? 7 : 14,dt)
+    // Reflect the engine inertia through the gearbox onto the driven pair.
+    for (const w of this.wheels) w.inertia = w.front ? 1.78 : 1.78+.055*(ratio*finalDrive)**2*this.throttle
     this.rpm = damp(this.rpm,Math.min(7800,rpm),14,dt)
     const curve = 465 - 145*Math.pow((this.rpm-4650)/4050,2)
-    this.throttle = damp(this.throttle, gas, gas>this.throttle ? 7 : 14,dt)
     const limiter = (reverse ? 1-smoothstep(-speed,10,13) : 1-smoothstep(speed,52,56))
-      * (1-smoothstep(this.rpm,7350,7800))
+      * (1-smoothstep(shaftRPM,7200,7800))
     return (reverse?-1:1)*this.throttle*curve*ratio*finalDrive*.9*limiter*(this.shift>0 ? .22:1)
   }
 
@@ -116,6 +121,12 @@ export class VehiclePhysics {
       this.steer = damp(this.steer,target, input.steer ? 6.2 : 10,dt)
     }
 
+    this.hand = damp(this.hand,input.hand,input.hand>this.hand ? 5 : 8,dt)
+    // Viscous limited-slip coupling transfers torque from the faster rear
+    // wheel to its partner without changing net torque at the axle.
+    const transfer = clamp((this.rear[1].omega-this.rear[0].omega)*65,-500,500)
+    const beta = Math.atan2(velocity.dot(right),Math.max(4,Math.abs(speed)))
+    const counter = smoothstep(this.steer*Math.sign(beta),0,.1)*smoothstep(Math.abs(beta),.04,.24)
     const autoHold = Math.abs(speed)<.35 && this.throttle<.015 && !input.gas && !input.brake
     let align = 0, lateral = 0, bank = 0
     const contacts = []
@@ -137,42 +148,54 @@ export class VehiclePhysics {
       const side = new V().crossVectors(direction,normal).normalize()
       const vx = velocityAt.dot(direction), vy = velocityAt.dot(side)
       const edge = Math.abs(near.right.dot(point.clone().sub(near.p)))
-      const snow = smoothstep(edge,4.8,6.75)
+      const snow = smoothstep(edge,bankStart,bankCrest)
       bank += snow*.25
-      const hand = w.front ? 0 : input.hand
-      const grip = load*(w.front ? .89:.925)*(1-.53*snow)*(1-.1*hand)
-      const share = w.front ? .15:.35
-      // AWD clutch limits wheel overspeed on packed snow but allows digging in powder.
-      let drive = torque*share*(1-hand)
-      const slipLimit = .13 + snow*.45 + (w.front ? 0 : .09*this.throttle)
-      if (w.slipRatio*Math.sign(drive)>slipLimit) drive *= .4
-      const braking = this.brake*(w.front?1840:1190) + 3200*hand + (autoHold?390:0)
-        + (1-this.throttle)*Math.min(86,Math.abs(vx)*5) + 12
-      const fx = longitudinal(w,vx,grip,drive,braking,dt)
+      const hand = w.front ? 0 : this.hand
+      const drive = w.front ? 0 : (torque*.5-Math.sign(w.mount.x)*transfer)*(1-hand)
+      const engineBrake = w.front ? 0 : (1-this.throttle)*Math.min(110,Math.abs(vx)*7)
+      const braking = this.brake*(w.front?1840:1190) + 1180*hand + (autoHold?390:0)
+        + engineBrake + 12
+
+      // Studs bite best at modest slip. Spinning tyres shear the top layer
+      // of snow, with slightly different compaction in the two wheel tracks.
+      const spin = smoothstep(Math.abs(w.slipRatio),.12,.85)
+      const patch = Math.sin(point.z*.16+point.x*1.5)*(.02+.062*spin)
+      const mu = !w.front && this.throttle>.05 ? .76 + patch - .15*spin : .81
+      const limit = load*mu*(1-.58*snow)
+      const fx = longitudinal(w,vx,limit,drive,braking,dt)
       w.spin = (w.spin + dt*w.omega)%(Math.PI*2)
       w.slipAngle = Math.atan2(vy,Math.max(3,Math.abs(vx)))
-      const slide = smoothstep(Math.abs(w.slipAngle),.14,.75)
-      const usage = fx/Math.max(1,grip)
-      const available = Math.sqrt(Math.max(.035,1-.94*usage*usage))
-      const fy = -grip*available*Math.tanh((w.front?9.4:11.6)*w.slipAngle)
-        * (1-.18*slide)*(1-.78*hand)
-      const plow = -snow*(Math.tanh(vx)*590 + vx*115 + vx*Math.abs(vx)*2.2)
+
+      // Combined slip: retain lateral authority even on a locked wheel.
+      const usage = fx/Math.max(1,limit)
+      const power = w.front ? 0 : this.throttle*smoothstep(Math.abs(w.slipRatio),.06,.42)
+      const available = Math.sqrt(1-.48*usage*usage) * (1-.35*power)*(1-.34*hand)
+      const recovery = w.front ? 0 : counter*.24
+      const grip = load*(w.front ? .9:.96)*(1-.48*snow)*Math.min(1,available+recovery)
+      const slide = smoothstep(Math.abs(w.slipAngle),.16,.78)
+      const fy = -grip*Math.tanh((w.front?9.4:11.6)*w.slipAngle)*(1-.12*slide)
+
+      // Powder piles up in front of the contact patch, but yields at a crawl.
+      const plow = -snow*(Math.tanh(vx*1.7)*470 + vx*205 + vx*Math.abs(vx)*3.6)
       const impulse = normal.multiplyScalar(load)
-        .addScaledVector(direction,fx+plow).addScaledVector(side,fy-snow*vy*105).multiplyScalar(dt)
+        .addScaledVector(direction,fx+plow).addScaledVector(side,fy-snow*vy*390).multiplyScalar(dt)
       contacts.push({impulse,point})
       if (w.front) align += fy*.047
       lateral += fy
-      w.spray = clamp((Math.abs(w.slipRatio)*Math.abs(w.omega)*radius+Math.abs(vy)+snow*Math.abs(vx))*.16,0,1)
+      const churn = Math.abs(w.omega*radius-vx)
+      w.spray = clamp((churn*.16+Math.abs(vy)*.13+snow*(churn+Math.abs(vx))*.32),0,1)
     }
     for (const {impulse,point} of contacts) b.applyImpulseAtPoint(impulse,point,true)
     this.bank = bank
     this.align = damp(this.align,clamp(-align/310,-1,1),11,dt)
     this.turnLoad = damp(this.turnLoad,lateral/mass,9,dt)
-    // Pneumatic trail and chassis yaw damping fall off progressively in a slide.
+    // Align the nose with travel progressively as sideslip grows. Keep yaw
+    // damping through handbrake release and let countersteer restore rear bite.
     const yaw = b.angvel().y
-    const beta = Math.atan2(velocity.dot(right),Math.max(4,Math.abs(speed)))
-    const stability = (1-input.hand)*(1-smoothstep(Math.abs(beta),.09,.44))
-    if (contacts.length>=2) b.applyTorqueImpulse(new V(0,-yaw*(440+1500*stability)*dt,0),true)
+    const slide = smoothstep(Math.abs(beta),.08,.55)
+    const trail = (3200+12500*slide+4500*counter)*beta*smoothstep(speed,2,9)
+    const damping = 1350+3400*slide+1200*counter
+    if (contacts.length>=2) b.applyTorqueImpulse(new V(0,-(yaw*damping+trail)*dt,0),true)
     b.applyImpulse(velocity.multiplyScalar(-dt*(.48*this.speed+3)),true)
     this.world.step()
     if (pos.y<near.p.y-4 || pos.distanceToSquared(near.p)>17*17) this.reset()

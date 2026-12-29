@@ -1,5 +1,14 @@
 import * as T from 'three'
 
+export function filtered(map) {
+  map.generateMipmaps = true
+  map.minFilter = T.LinearMipmapLinearFilter
+  map.magFilter = T.LinearFilter
+  map.anisotropy = 8
+  map.needsUpdate = true
+  return map
+}
+
 export function randomSequence(seed) {
   return () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296)
 }
@@ -61,12 +70,7 @@ export function snowMaterial(mobile) {
   function texture(bytes) {
     const map = new T.DataTexture(new Uint8Array(bytes.buffer),size,size)
     map.wrapS = map.wrapT = T.RepeatWrapping
-    map.generateMipmaps = true
-    map.minFilter = T.LinearMipmapLinearFilter
-    map.magFilter = T.LinearFilter
-    map.anisotropy = mobile ? 2 : 8
-    map.needsUpdate = true
-    return map
+    return filtered(map)
   }
   const map = texture(color)
   map.colorSpace = T.SRGBColorSpace

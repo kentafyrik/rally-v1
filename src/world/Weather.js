@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { noiseField, randomSequence } from './textures.js'
+import { filtered, noiseField, randomSequence } from './textures.js'
 
 function skyDome(scene) {
   const n = noiseField(129), random = randomSequence(654)
@@ -19,7 +19,7 @@ function skyDome(scene) {
     c.fillStyle='rgba(255,0,0,'+random()+')'
     c.fillRect(random()*2048,random()*512,1,1)
   }
-  const clouds = new T.CanvasTexture(canvas)
+  const clouds = filtered(new T.CanvasTexture(canvas))
   clouds.wrapS=T.RepeatWrapping
   const sky = new T.Mesh(new T.SphereGeometry(240,32,24),new T.ShaderMaterial({
     side:T.BackSide, depthWrite:false, uniforms:{clouds:{value:clouds}, haze:{value:scene.fog.color}},
@@ -49,7 +49,20 @@ function skyDome(scene) {
   return sky
 }
 
-function particles(scene,size,count) {
+function snowSprite() {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 64
+  const ctx = canvas.getContext('2d')
+  const alpha = ctx.createRadialGradient(32,32,0,32,32,32)
+  alpha.addColorStop(0,'white')
+  alpha.addColorStop(.35,'rgba(255,255,255,.75)')
+  alpha.addColorStop(1,'rgba(255,255,255,0)')
+  ctx.fillStyle = alpha
+  ctx.fillRect(0,0,64,64)
+  return filtered(new T.CanvasTexture(canvas))
+}
+
+function particles(scene,sprite,size,count) {
   const geo = new T.BufferGeometry()
   const attr = new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
   geo.setAttribute('position',attr)
@@ -57,7 +70,7 @@ function particles(scene,size,count) {
   geo.setAttribute('light',light)
   const points = new T.Points(geo,new T.ShaderMaterial({
     transparent:true, depthWrite:false,
-    uniforms:{size:{value:size}},
+    uniforms:{size:{value:size},sprite:{value:sprite}},
     vertexShader:`attribute float light; varying float opacity; uniform float size;
     void main(){
       vec4 p=modelViewMatrix*vec4(position,1.);
@@ -65,10 +78,10 @@ function particles(scene,size,count) {
       opacity=light*smoothstep(.5,2.,-p.z);
       gl_PointSize=clamp(size/max(1.,-p.z),1.,size*.36);
     }`,
-    fragmentShader:`varying float opacity;
+    fragmentShader:`varying float opacity; uniform sampler2D sprite;
     void main(){
-      float d=length(gl_PointCoord-.5);
-      gl_FragColor=vec4(.84,.91,1.,opacity*(1.-smoothstep(.09,.5,d)));
+      float alpha=texture2D(sprite,gl_PointCoord).a;
+      gl_FragColor=vec4(.84,.91,1.,opacity*alpha);
     }`
   }))
   points.frustumCulled=false
@@ -78,15 +91,16 @@ function particles(scene,size,count) {
 
 export class Weather {
   constructor(scene,mobile) {
-    scene.fog = new T.FogExp2(0x25354c,.014)
+    scene.fog = new T.FogExp2(0x25354c,.0105)
     scene.add(new T.HemisphereLight(0xa4c7ff,0x46556d,.37))
     const moon = new T.DirectionalLight(0xaacfff,.28)
     moon.position.set(30,60,-40)
     scene.add(moon)
     this.sky=skyDome(scene)
-    this.flakes=particles(scene,31,mobile?2300:5100)
-    this.powder=particles(scene,280,mobile?180:400)
-    this.chunks=particles(scene,62,mobile?70:160)
+    const sprite = snowSprite()
+    this.flakes=particles(scene,sprite,42,mobile?2300:5100)
+    this.powder=particles(scene,sprite,320,mobile?180:400)
+    this.chunks=particles(scene,sprite,74,mobile?70:160)
     this.flows=[this.powder,this.chunks].map(group=>({
       group,cursor:0,pool:Array.from({length:group.count},()=>({v:new T.Vector3(),p:new T.Vector3(),life:0}))
     }))
@@ -110,7 +124,8 @@ export class Weather {
       if(y< -2)y+=15
       if(y>13)y-=15
       const along=heading.x*x+heading.z*z
-      const beam = lights && along>1 && Math.abs(y)<along*.28+1 && Math.abs(x*heading.z-z*heading.x)<along*.56+1
+      const spread = along*(lights===2 ? .31 : .5)
+      const beam = lights && along>1 && Math.abs(y)<spread*.65+1 && Math.abs(x*heading.z-z*heading.x)<spread+1
       a.setXYZ(i,x+pos.x,y+pos.y,z+pos.z)
       light.setX(i,(beam ? .88:.31)*Math.max(0,1-(x*x+z*z)/855)*(1-i%5*.12))
     }
@@ -122,8 +137,8 @@ export class Weather {
         for(let i=Math.random(); i<count; i++) {
           const flake = pool[flow.cursor++%pool.length]
           flake.p.copy(w.point)
-          flake.v.set(Math.random()*4-2,Math.random()*(k?5:2.2)+.6,0)
-            .addScaledVector(heading,-Math.random()*4)
+          flake.v.set(Math.random()*4-2,Math.random()*(k?5:2.2)+.6,Math.random()*4-2)
+            .addScaledVector(heading,-Math.sign(w.omega)*Math.random()*(3+4*w.spray))
           flake.life=1
         }
       }

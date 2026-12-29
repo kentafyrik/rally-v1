@@ -17,7 +17,7 @@ const loading=document.querySelector('#loading')
 async function start() {
   const mobile=matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints>1
   const renderer=new T.WebGLRenderer({
-    canvas:document.querySelector('#game'),antialias:!mobile,powerPreference:'high-performance',alpha:false
+    canvas:document.querySelector('#game'),antialias:true,powerPreference:'high-performance',alpha:false
   })
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.02
@@ -25,13 +25,11 @@ async function start() {
   renderer.shadowMap.type=T.PCFSoftShadowMap
   const scene=new T.Scene()
   const camera=new T.PerspectiveCamera(64,1,.035,310)
-  const maxRatio=Math.min(devicePixelRatio,mobile?1.5:2)
-  let ratio=maxRatio
   function resize() {
     camera.aspect=innerWidth/innerHeight
     camera.fov=T.MathUtils.clamp(64+(1.45-camera.aspect)*21,61,88)
     camera.updateProjectionMatrix()
-    renderer.setPixelRatio(ratio)
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
     renderer.setSize(innerWidth,innerHeight,false)
   }
   resize()
@@ -102,10 +100,10 @@ async function start() {
     snap=false
   }
 
-  let previous=performance.now(),accumulator=0,time=0,frames=0,windowStart=previous
+  let previous=performance.now(),accumulator=0,time=0
   document.addEventListener('visibilitychange',()=>{
-    previous=windowStart=performance.now()
-    frames=accumulator=0
+    previous=performance.now()
+    accumulator=0
     if(document.hidden)audio.context?.suspend()
     else audio.context?.resume().catch(()=>{})
   })
@@ -115,8 +113,6 @@ async function start() {
     previous=now
     const commands=input.poll()
     if(input.paused||document.hidden){
-      windowStart=now
-      frames=0
       audio.update(vehicle,0,true,state.inside)
       return
     }
@@ -131,21 +127,13 @@ async function start() {
     car.quaternion.copy(vehicle.body.rotation())
     view(dt,time)
     updateBody(vehicle,state.inside,state.lights)
-    interior.update(vehicle,state.inside,state.wipers,dt,input.config.angle)
+    interior.update(vehicle,state.inside,state.wipers,dt,input.config.angle,state.lights)
     weather.update(dt,car,vehicle,state.lights,camera)
     track.update(vehicle.index)
     forest.update(vehicle.index)
     audio.update(vehicle,interior.glass.velocity,false,state.inside)
     hud.update(vehicle,car)
     renderer.render(scene,camera)
-    if(now-windowStart>1600) {
-      const fps=frames*1000/(now-windowStart)
-      const next=T.MathUtils.clamp(ratio+(fps<49?-.15:fps>58 ? .05:0),Math.min(.75,maxRatio),maxRatio)
-      if(next!==ratio) {ratio=next;resize()}
-      windowStart=now
-      frames=0
-    }
-    frames++
   }
   frame(performance.now())
   loading.remove()
