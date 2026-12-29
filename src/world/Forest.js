@@ -99,6 +99,8 @@ export class Forest {
           const scale = .56+random()*.84
           place(this.near[random()<.5?0:1],root,random()*6.28,scale*(.7+random()*.38),scale)
           if(depth<4) world.createCollider(RAPIER.ColliderDesc.cylinder(3,.16*scale)
+            .setRestitution(.4).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
+            .setFriction(.12).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
             .setTranslation(root.x,root.y+2.8,root.z).setCollisionGroups(0x0002ffff))
         }
       }

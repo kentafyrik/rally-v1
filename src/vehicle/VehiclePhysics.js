@@ -13,7 +13,7 @@ export const fixedStep = 1/120
 
 // Solve tyre torque and wheel speed together. A free explicit update would
 // alternate between wheelspin and lock at walking speed on a stiff tyre.
-function longitudinal(wheel, speed, limit, torque, brake, dt) {
+function longitudinal(wheel, speed, limit, torque, brake, driveSign, dt) {
   const invInertiaDt = dt/wheel.inertia
   const denom = Math.max(3,Math.abs(speed))
   const free = wheel.omega + torque*invInertiaDt
@@ -24,7 +24,10 @@ function longitudinal(wheel, speed, limit, torque, brake, dt) {
     const omega = free - fx*radius*invInertiaDt
     wheel.omega = Math.sign(omega)*Math.max(0, Math.abs(omega)-resistance)
     wheel.slipRatio = (radius*wheel.omega-speed)/denom
-    const force = limit*Math.tanh(11*wheel.slipRatio)
+    // Only powered slip shears the snow. Solve on the current slip so the
+    // falling branch also unloads the axle as the wheels spin up.
+    const spin = smoothstep(driveSign*wheel.slipRatio,.18,.8)
+    const force = limit*Math.tanh(11*wheel.slipRatio)*(1-.53*spin)
     if (force===fx) break
     if (force>fx) lo = fx
     else hi = fx
@@ -82,21 +85,29 @@ export class VehiclePhysics {
     this.shift = Math.max(0,this.shift-dt)
     if (!reverse && !this.shift) {
       const last = this.gear
-      if (roadRPM*ratios[last-1]>6900 && last<6) this.gear++
-      if (last>1 && roadRPM*ratios[last-1]<(last===2?2350:3450)) this.gear--
+      // Easing off lets the automatic short-shift once second can pull.
+      const shortShift = last===1 && gas<.7 && !this.brake && roadRPM*ratios[1]>2600
+      if (shortShift || (roadRPM*ratios[last-1]>6900 && last<6)) this.gear++
+      // Hold a second-gear launch under power, but recover first in powder.
+      const holdSecond = last===2 && gas>.05 && this.bank<.1
+      if (!holdSecond && last>1 && roadRPM*ratios[last-1]<(last===2?2350:3450)) this.gear--
       if (last!==this.gear) this.shift=.16
     }
     const ratio = reverse ? 3.6 : ratios[this.gear-1]
     const shaftRPM = wheelSpeed*30/Math.PI*finalDrive*ratio
     const rpm = Math.max(930+gas*1350, shaftRPM)
     this.throttle = damp(this.throttle, gas, gas>this.throttle ? 7 : 14,dt)
-    // Reflect the engine inertia through the gearbox onto the driven pair.
-    for (const w of this.wheels) w.inertia = w.front ? 1.78 : 1.78+.055*(ratio*finalDrive)**2*this.throttle
+    // Unload the driven wheels while the clutch slips during a shift.
+    const reflected = this.shift>0 ? 0 : .055*(ratio*finalDrive)**2*this.throttle
+    for (const w of this.wheels) w.inertia = 1.78 + (w.front ? 0 : reflected)
     this.rpm = damp(this.rpm,Math.min(7800,rpm),14,dt)
     const curve = 465 - 145*Math.pow((this.rpm-4650)/4050,2)
     const limiter = (reverse ? 1-smoothstep(-speed,10,13) : 1-smoothstep(speed,52,56))
       * (1-smoothstep(shaftRPM,7200,7800))
-    return (reverse?-1:1)*this.throttle*curve*ratio*finalDrive*.9*limiter*(this.shift>0 ? .22:1)
+    // The first row of trunks is beyond the crest, with at least one axle
+    // in powder even when the nose is pressed against a tree.
+    const crawler = reverse ? 1+.45*smoothstep(this.bank,0,.45)*(1-smoothstep(Math.abs(speed),1,4)) : 1
+    return (reverse?-1:1)*crawler*this.throttle*curve*ratio*finalDrive*.9*limiter*(this.shift>0 ? .22:1)
   }
 
   step(input) {
@@ -156,18 +167,16 @@ export class VehiclePhysics {
       const braking = this.brake*(w.front?1840:1190) + 1180*hand + (autoHold?390:0)
         + engineBrake + 12
 
-      // Studs bite best at modest slip. Spinning tyres shear the top layer
-      // of snow, with slightly different compaction in the two wheel tracks.
-      const spin = smoothstep(Math.abs(w.slipRatio),.12,.85)
-      const patch = Math.sin(point.z*.16+point.x*1.5)*(.02+.062*spin)
-      const mu = !w.front && this.throttle>.05 ? .76 + patch - .15*spin : .81
-      const limit = load*mu*(1-.58*snow)
-      const fx = longitudinal(w,vx,limit,drive,braking,dt)
+      const powered = !w.front && this.throttle>.05
+      const patch = Math.sin(point.z*.16+point.x*1.5)*.02
+      const limit = load*(powered ? .76+patch : .81)*(1-.18*snow)
+      const driveSign = powered ? Math.sign(this.gear) : 0
+      const fx = longitudinal(w,vx,limit,drive,braking,driveSign,dt)
       w.spin = (w.spin + dt*w.omega)%(Math.PI*2)
       w.slipAngle = Math.atan2(vy,Math.max(3,Math.abs(vx)))
 
       // Combined slip: retain lateral authority even on a locked wheel.
-      const usage = fx/Math.max(1,limit)
+      const usage = Math.tanh(11*w.slipRatio)
       const power = w.front ? 0 : this.throttle*smoothstep(Math.abs(w.slipRatio),.06,.42)
       const available = Math.sqrt(1-.48*usage*usage) * (1-.35*power)*(1-.34*hand)
       const recovery = w.front ? 0 : counter*.24
@@ -175,10 +184,8 @@ export class VehiclePhysics {
       const slide = smoothstep(Math.abs(w.slipAngle),.16,.78)
       const fy = -grip*Math.tanh((w.front?9.4:11.6)*w.slipAngle)*(1-.12*slide)
 
-      // Powder piles up in front of the contact patch, but yields at a crawl.
-      const plow = -snow*(Math.tanh(vx*1.7)*470 + vx*205 + vx*Math.abs(vx)*3.6)
       const impulse = normal.multiplyScalar(load)
-        .addScaledVector(direction,fx+plow).addScaledVector(side,fy-snow*vy*390).multiplyScalar(dt)
+        .addScaledVector(direction,fx).addScaledVector(side,fy).multiplyScalar(dt)
       contacts.push({impulse,point})
       if (w.front) align += fy*.047
       lateral += fy
@@ -189,9 +196,18 @@ export class VehiclePhysics {
     this.bank = bank
     this.align = damp(this.align,clamp(-align/310,-1,1),11,dt)
     this.turnLoad = damp(this.turnLoad,lateral/mass,9,dt)
+    const angular = b.angvel()
+    if (bank>0) {
+      // Powder drag acts through the COM, vanishes at rest and cannot pitch
+      // the chassis over the leading wheels. Dampen roll on one-sided entry.
+      const drag = 170 + 105*this.speed + 800*smoothstep(this.speed,4,12)
+      b.applyImpulse(new V(velocity.x,0,velocity.z).multiplyScalar(-bank*drag*dt),true)
+      const roll = 12000*right.y - 4200*forward.dot(angular)
+      b.applyTorqueImpulse(forward.multiplyScalar(roll*bank*dt),true)
+    }
     // Align the nose with travel progressively as sideslip grows. Keep yaw
     // damping through handbrake release and let countersteer restore rear bite.
-    const yaw = b.angvel().y
+    const yaw = angular.y
     const slide = smoothstep(Math.abs(beta),.08,.55)
     const trail = (3200+12500*slide+4500*counter)*beta*smoothstep(speed,2,9)
     const damping = 1350+3400*slide+1200*counter

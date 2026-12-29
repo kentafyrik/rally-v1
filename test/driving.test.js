@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
+import { Forest } from '../src/world/Forest.js'
 import { Track } from '../src/world/Track.js'
 import { VehiclePhysics, fixedStep } from '../src/vehicle/VehiclePhysics.js'
 
@@ -34,20 +35,110 @@ test('launch slip and spray come from the rear axle and respond to throttle',()=
   assert.ok(car.rpm>5500 && car.speed<5)
   assert.ok(car.rear.every(w=>w.slipRatio>1 && w.spray>.8))
   assert.ok(car.wheels.filter(w=>w.front).every(w=>Math.abs(w.slipRatio)<.05 && w.spray<.15))
-  drive(car,5,{gas:1})
+  drive(car,8,{gas:1})
   assert.equal(car.gear,2)
   assert.ok(car.rear.every(w=>w.slipRatio>.2))
 })
 
-test('deep powder slows the car but steering under power gets it out',()=>{
-  car.reset(0)
-  car.body.setTranslation(new T.Vector3(6.5,1.15,0),true)
+test('limiter wheelspin loses 50–60% of acceleration in first and second',()=>{
+  function pull(gear,gas) {
+    car.reset(0)
+    drive(car,.5)
+    car.gear=gear
+    drive(car,1,{gas})
+    assert.equal(car.gear,gear)
+    if (gas===1) {
+      assert.ok(car.rpm>7200)
+      assert.ok(car.rear.every(w=>w.slipRatio>1))
+    } else assert.ok(car.rear.every(w=>Math.abs(w.slipRatio)<.2))
+    const start=car.forwardSpeed
+    drive(car,1,{gas})
+    return car.forwardSpeed-start
+  }
+  for (const [gear,gas] of [[1,.41],[2,.64]]) {
+    const fraction=pull(gear,1)/pull(gear,gas)
+    assert.ok(fraction>=.4 && fraction<=.5, 'acceleration fraction '+fraction)
+  }
+})
+
+test('easing off at the limiter shifts up early and restores grip',()=>{
+  function accelerate(gas) {
+    car.reset(0)
+    drive(car,6,{gas:1})
+    const start=car.forwardSpeed
+    drive(car,1,{gas})
+    return car.forwardSpeed-start
+  }
+  const spinning=accelerate(1)
+  assert.equal(car.gear,1)
+  assert.ok(accelerate(.55)>spinning*1.3)
+  assert.equal(car.gear,2)
+  assert.ok(car.rear.every(w=>w.slipRatio<.2))
+})
+
+function placeOnStraight(x,angle=0,kmh=0) {
+  car.reset(40)
+  const p=car.body.translation()
+  car.body.setTranslation(new T.Vector3(x,p.y,p.z),true)
+  car.body.setRotation(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,1,0),-angle),true)
   drive(car,.5)
-  drive(car,1,{gas:1,steer:-.55})
-  assert.ok(car.bank>.6 && car.speed<1.5)
-  assert.ok(car.rear.every(w=>w.spray>.8))
-  drive(car,4,{gas:1,steer:-.55})
-  assert.ok(car.bank<.1 && car.speed>2)
+  car.body.setLinvel(new T.Vector3(0,0,-kmh/3.6).applyQuaternion(car.body.rotation()),true)
+  for (const w of car.wheels) w.omega=kmh/3.6/.337
+}
+
+test('powder absorbs angled entries without launching the chassis',()=>{
+  for (const kmh of [15,40,80]) {
+    placeOnStraight(3,Math.PI/6,kmh)
+    for (let i=0; i<4/fixedStep && car.bank<.95; i++) {
+      drive(car,fixedStep)
+      const up=new T.Vector3(0,1,0).applyQuaternion(car.body.rotation())
+      assert.ok(up.y>.98 && Math.abs(car.body.linvel().y)<.6)
+    }
+    assert.ok(car.bank>=.95 && car.speed*3.6<.8*kmh)
+    if (kmh===15) {
+      drive(car,4,{gas:1,steer:-1})
+      assert.ok(car.bank<.1 && car.forwardSpeed>2)
+    }
+  }
+})
+
+test('a stopped car crawls through powder and steers out in first and reverse',()=>{
+  for (const gear of [1,-1]) {
+    placeOnStraight(8)
+    const pedals=gear===1 ? {gas:1} : {brake:1}
+    drive(car,6,pedals)
+    assert.equal(car.gear,gear)
+    const kmh=gear*car.forwardSpeed*3.6
+    assert.ok(car.bank>.95 && kmh>=8 && kmh<=18)
+    assert.ok(car.rear.every(w=>w.spray>.8 && gear*w.slipRatio>1))
+    drive(car,gear===1?3:4.5,{...pedals,steer:-.55})
+    assert.ok(car.bank<.1 && gear*car.forwardSpeed>2)
+  }
+})
+
+test('a trunk rebounds on impact and releases the car in reverse',()=>{
+  // Use one generated row so the approach and the escape path are clear.
+  new Forest(new T.Scene(),world,{samples:[track.at(40)]},true)
+  world.step()
+  let trunk
+  world.forEachCollider(c=>{
+    if (c.collisionGroups()===0x0002ffff && c.translation().x>0 &&
+        (!trunk || c.translation().x<trunk.translation().x)) trunk=c
+  })
+  placeOnStraight(2,Math.PI/2,15)
+  car.body.setTranslation({...car.body.translation(),z:trunk.translation().z},true)
+  let incoming
+  for (let i=0; i<2/fixedStep; i++) {
+    incoming=car.body.linvel().x
+    drive(car,fixedStep,{gas:1})
+    if (car.body.linvel().x<0) break
+  }
+  const rebound=-car.body.linvel().x/incoming
+  assert.ok(rebound>=.35 && rebound<=.45)
+  drive(car,4,{gas:1})
+  assert.ok(car.bank>.4 && Math.abs(car.forwardSpeed)<.4)
+  drive(car,3,{brake:1,steer:.4})
+  assert.ok(car.gear===-1 && car.forwardSpeed < -2 && car.bank<.1)
 })
 
 test('power oversteer and a handbrake tap are recoverable with countersteering',()=>{

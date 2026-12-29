@@ -80,7 +80,7 @@ export class Track {
     })
     const half = [1.7,3.3,bankStart,5,5.4,5.8,6.15,bankCrest,6.8,7.15,bankEdge,9,12,19]
     const offsets = [...half.map(x=>-x).reverse(),0,...half]
-    const positions = [], uv = [], indices = [], colors = []
+    const positions = [], ground = [], uv = [], indices = [], colors = []
     const stride = offsets.length
     for (let i=0; i<=this.count; i++) {
       const s = this.at(i)
@@ -93,7 +93,11 @@ export class Track {
         const ripple = Math.sin(s.i*.19+side)*.035 + Math.sin(s.i*.73+x)*.019
         const mound = shoulder*(.65+ripple) - .21*back
         const v = s.p.clone().addScaledVector(s.right,x + (shoulder-back)*.1*Math.cos(s.i*.23+side))
-        v.y += mound + Math.sin(s.i*.89+x*.8)*.006 + .009*Math.cos(s.i*.38-x)
+        const texture = Math.sin(s.i*.89+x*.8)*.006 + .009*Math.cos(s.i*.38-x)
+        // The tyres cut through loose powder to a gently rising compacted bed.
+        const bed = .04*T.MathUtils.smoothstep(edge,bankStart,bankEdge)
+        ground.push(v.x,v.y + bed + texture*(1-shoulder),v.z)
+        v.y += mound + texture
         positions.push(v.x,v.y,v.z)
         uv.push(.5+T.MathUtils.clamp(x,-7,7)/14 + Math.max(0,Math.abs(x)-7)*side*.007, distance/22)
         const shade = 1 - .56*T.MathUtils.smoothstep(Math.abs(x),6,10) - shoulder*.8*Math.abs(ripple)
@@ -122,7 +126,7 @@ export class Track {
     wrap.receiveShadow = true
     this.segments.push(geo,wrapGeo)
     scene.add(surface,wrap)
-    world.createCollider(RAPIER.ColliderDesc.trimesh(geo.attributes.position.array, new Uint32Array(indices))
+    world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(ground), new Uint32Array(indices))
       .setFriction(.4).setCollisionGroups(0x0001ffff))
   }
 
