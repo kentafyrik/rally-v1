@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <meta name="theme-color" content="#08111e">
+  <title>Polar Rally — Северный перевал</title>
+</head>
+<body>
+  <canvas id="game" aria-label="Зимняя кольцевая трасса"></canvas>
+  <main id="hud">
+    <header>
+      <section class="brand">
+        <svg viewBox="0 0 60 40" aria-hidden="true"><path fill="currentColor" d="M0 36 24 4h10L10 36zm16 0L40 4h9L31 28h14l-3-7 6-8 11 23z"/></svg>
+        <div><strong>POLAR <em>RALLY</em></strong><small>СЕВЕРНЫЙ ПЕРЕВАЛ</small></div>
+      </section>
+      <div id="cluster">
+        <div id="reading"><span id="gear">1</span><strong id="speed">0</strong><span id="unit">КМ/Ч</span></div>
+        <div id="rev"><div></div></div>
+      </div>
+      <nav aria-label="Управление автомобилем">
+        <button data-action="light" aria-label="Фары">
+          <svg viewBox="0 0 24 24"><path d="M19 4c-4 0-9 3-9 8s5 8 9 8c3-3 3-13 0-16Z"/><path id="beam" d="m7 6-5 2m5 2-5 2m5 2-5 2m5 2-5 2"/></svg>
+        </button>
+        <button data-action="wipe" aria-label="Дворники"><svg viewBox="0 0 24 24"><path d="M2 7Q12 .5 22 7l-4 10q-6-3-12 0L2 7ZM6 20l11-10"/></svg></button>
+        <button data-action="camera" aria-label="Сменить камеру"><svg viewBox="0 0 24 24"><path d="M4 7h3l2-3h6l2 3h3q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Z"/><circle cx="12" cy="13" r="4"/></svg></button>
+        <button data-action="reset" aria-label="Сброс на трассу"><svg viewBox="0 0 24 24"><path d="M4 10a8.3 8.3 0 1 1 1.9 8M3.5 4.5V10H9"/></svg></button>
+        <button data-action="sound" aria-label="Звук"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3z"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+        <button data-action="settings" aria-label="Настройки управления"><svg viewBox="0 0 24 24"><path d="M10 2h4l.6 2.5 2.2 1.2 2.5-.7 2 3.5-1.9 1.9v3.2l1.9 1.9-2 3.5-2.5-.7-2.2 1.2L14 22h-4l-.6-2.5-2.2-1.2-2.5.7-2-3.5 1.9-1.9v-3.2L2.7 8.5l2-3.5 2.5.7 2.2-1.2z"/><circle cx="12" cy="12" r="3.4"/></svg></button>
+      </nav>
+    </header>
+    <canvas id="map" width="440" height="440" aria-label="Схема ближайших поворотов"></canvas>
+    <div id="timing">
+      <div><svg viewBox="0 0 20 16"><path fill="currentColor" d="M0 16 4 0h2L2 16zM7 0h4l-1 4H6zm7 4 1-4h4l-1 4zm-4 0h4l-1 4H9zm-1 4-1 4H4l1-4zm4 0h4l-1 4h-4z"/></svg><span id="lap">КРУГ 01</span><span id="distance"></span></div>
+      <strong id="time">00:00<span>.000</span></strong>
+      <div class="progress"><div id="done"></div></div>
+    </div>
+    <div id="help">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Вождение</span>
+      <span><kbd>Пробел</kbd> Ручник</span>
+      <span><kbd>C</kbd> Камера</span>
+    </div>
+    <output id="toast"></output>
+    <section id="touch">
+      <div id="steering"><b>‹</b><div id="thumb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/><path d="M2 10q10-3 20 0M10 22q0-9-8-10m12 10q0-9 8-10"/></svg></div><b>›</b></div>
+      <div id="pedals"><button id="hand">Ручник</button><button id="brake">Тормоз</button><button id="gas">Газ</button></div>
+    </section>
+  </main>
+  <dialog id="settings">
+    <form id="controls">
+      <div class="title"><h2>Настройки управления</h2><button type="button" id="close" aria-label="Закрыть">×</button></div>
+      <div class="scroll">
+        <label>Устройство<select name="pad" id="pad"></select></label>
+        <p id="axes">Чтобы подключить геймпад или руль, нажмите на нём кнопку.</p>
+        <label>Мёртвая зона <output id="dz"></output><input type="range" name="dead" min="0" max=".35" step=".01"></label>
+        <label>Угол руля <output id="deg"></output><input type="range" name="angle" min="270" max="900" step="10"></label>
+        <p>Поворот руля передаётся линейно. Для педалей с нейтралью в центре выберите половину оси.</p>
+        <div id="bindings"></div>
+        <p>Чтобы включить заднюю передачу, удерживайте тормоз после остановки. Чтобы вернуться на первую, нажмите газ.</p>
+      </div>
+      <footer><button type="button" id="defaults">По умолчанию</button><button class="primary" type="submit">Сохранить</button></footer>
+    </form>
+  </dialog>
+  <div id="loading"><strong>POLAR <em>RALLY</em></strong><div></div><span>Подготовка трассы…</span></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
