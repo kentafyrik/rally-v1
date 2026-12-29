@@ -136,8 +136,10 @@ export class Weather {
         const count = w.spray*dt*(k?52:130)
         for(let i=Math.random(); i<count; i++) {
           const flake = pool[flow.cursor++%pool.length]
+          // Eject powder at the visible surface, above the tyre contact patch.
           flake.p.copy(w.point)
-          flake.v.set(Math.random()*4-2,Math.random()*(k?5:2.2)+.6,Math.random()*4-2)
+          flake.p.y+=w.snowDepth
+          flake.v.set(Math.random()*4-2,Math.random()*(k?5:2.2)+.6+w.snowDepth,Math.random()*4-2)
             .addScaledVector(heading,-Math.sign(w.omega)*Math.random()*(3+4*w.spray))
           flake.life=1
         }

@@ -5,7 +5,7 @@ export class EngineAudio {
       if(!this.context)this.create()
       this.context.resume().catch(()=>{})
     }
-    for(const event of ['pointerdown','keydown','click'])
+    for(const event of ['pointerdown','pointerup','keydown','click'])
       window.addEventListener(event,unlock,{capture:true})
   }
   create() {

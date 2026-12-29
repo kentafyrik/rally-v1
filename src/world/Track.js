@@ -6,6 +6,25 @@ const V = T.Vector3
 const up = new V(0,1,0)
 export const bankStart = 4.65, bankCrest = 6.45, bankEdge = 7.5
 
+export function powderDepth(edge, shoulder) {
+  return .65*shoulder - .21*T.MathUtils.smoothstep(edge,bankCrest,bankEdge)
+}
+
+function roadTexture(i,x) {
+  return Math.sin(i*.89+x*.8)*.006 + .009*Math.cos(i*.38-x)
+}
+
+function stripIndices(count, stride) {
+  const indices = new Uint32Array(count*(stride-1)*6)
+  let k = 0
+  for (let i=0; i<count; i++) for (let j=0; j<stride-1; j++) {
+    const a = i*stride+j, b = a+stride
+    indices.set([a,a+1,b, b,a+1,b+1],k)
+    k += 6
+  }
+  return indices
+}
+
 // Lay out tangent straights and circular bends in metres before sampling the
 // closed spline. Positive turns go right. Keep radii wider than the 19 m mesh.
 function route() {
@@ -78,41 +97,42 @@ export class Track {
         right, new V().crossVectors(right,forward), forward.clone().negate()))
       return {p, forward, right, rotation, i}
     })
-    const half = [1.7,3.3,bankStart,5,5.4,5.8,6.15,bankCrest,6.8,7.15,bankEdge,9,12,19]
-    const offsets = [...half.map(x=>-x).reverse(),0,...half]
-    const positions = [], ground = [], uv = [], indices = [], colors = []
+    const road = [1.7,3.3,bankStart]
+    const extent = 19
+    const half = [...road,5,5.4,5.8,6.15,bankCrest,6.8,7.15,bankEdge,9,12,extent]
+    const symmetric = xs => [...xs.map(x=>-x).reverse(),0,...xs]
+    const offsets = symmetric(half)
+    const groundOffsets = symmetric([...road,extent])
+    const positions = [], ground = [], uv = [], colors = []
     const stride = offsets.length
     for (let i=0; i<=this.count; i++) {
       const s = this.at(i)
       const distance = i*this.step
-      offsets.forEach((x,j)=>{
+      // One flat strip per shoulder, independent of the visible snow profile.
+      for (const x of groundOffsets) {
+        const y = s.p.y + (Math.abs(x)<bankStart ? roadTexture(s.i,x) : 0)
+        ground.push(s.p.x+s.right.x*x,y,s.p.z+s.right.z*x)
+      }
+      offsets.forEach(x=>{
         const side = Math.sign(x)
         const edge = Math.abs(x)
         const shoulder = T.MathUtils.smoothstep(edge,bankStart,bankCrest)
         const back = T.MathUtils.smoothstep(edge,bankCrest,bankEdge)
         const ripple = Math.sin(s.i*.19+side)*.035 + Math.sin(s.i*.73+x)*.019
-        const mound = shoulder*(.65+ripple) - .21*back
+        const mound = powderDepth(edge,shoulder) + shoulder*ripple
         const v = s.p.clone().addScaledVector(s.right,x + (shoulder-back)*.1*Math.cos(s.i*.23+side))
-        const texture = Math.sin(s.i*.89+x*.8)*.006 + .009*Math.cos(s.i*.38-x)
-        // The tyres cut through loose powder to a gently rising compacted bed.
-        const bed = .04*T.MathUtils.smoothstep(edge,bankStart,bankEdge)
-        ground.push(v.x,v.y + bed + texture*(1-shoulder),v.z)
-        v.y += mound + texture
+        v.y += mound + roadTexture(s.i,x)
         positions.push(v.x,v.y,v.z)
         uv.push(.5+T.MathUtils.clamp(x,-7,7)/14 + Math.max(0,Math.abs(x)-7)*side*.007, distance/22)
         const shade = 1 - .56*T.MathUtils.smoothstep(Math.abs(x),6,10) - shoulder*.8*Math.abs(ripple)
         colors.push(shade,shade,shade)
-        if (i<this.count && j<stride-1) {
-          const a = i*stride+j, b = a+stride
-          indices.push(a,a+1,b, b,a+1,b+1)
-        }
       })
     }
     const geo = new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
     geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
-    geo.setIndex(indices)
+    geo.setIndex(new T.BufferAttribute(stripIndices(this.count,stride),1))
     geo.computeVertexNormals()
     // Two ranges share the same GPU buffers when crossing the start/finish seam.
     this.segments = []
@@ -126,7 +146,7 @@ export class Track {
     wrap.receiveShadow = true
     this.segments.push(geo,wrapGeo)
     scene.add(surface,wrap)
-    world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(ground), new Uint32Array(indices))
+    world.createCollider(RAPIER.ColliderDesc.trimesh(new Float32Array(ground), stripIndices(this.count,groundOffsets.length))
       .setFriction(.4).setCollisionGroups(0x0001ffff))
   }
 

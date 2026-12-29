@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { Forest } from '../src/world/Forest.js'
-import { Track } from '../src/world/Track.js'
+import { Track, bankStart, bankCrest, bankEdge } from '../src/world/Track.js'
 import { VehiclePhysics, fixedStep } from '../src/vehicle/VehiclePhysics.js'
 
 await RAPIER.init()
@@ -85,6 +85,27 @@ function placeOnStraight(x,angle=0,kmh=0) {
   car.body.setLinvel(new T.Vector3(0,0,-kmh/3.6).applyQuaternion(car.body.rotation()),true)
   for (const w of car.wheels) w.omega=kmh/3.6/.337
 }
+
+test('suspension rays pass through the visible crest to road level on both sides',()=>{
+  const s=track.at(40)
+  const down=new T.Vector3(0,-1,0)
+  const surface=new T.Mesh(track.segments[0])
+  for (const sign of [-1,1]) {
+    for (const edge of [bankStart,bankCrest,bankEdge,9]) {
+      const origin=s.p.clone().addScaledVector(s.right,sign*edge)
+      origin.y+=2
+      const hit=world.castRay(new RAPIER.Ray(origin,down),3,true,RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC)
+      assert.ok(Math.abs(hit.timeOfImpact-2)<.001)
+      if(edge===bankCrest){
+        const snow=new T.Raycaster(origin,down).intersectObject(surface)[0]
+        assert.ok(Math.abs(hit.timeOfImpact-snow.distance-.65)<.09)
+      }
+    }
+    placeOnStraight(sign*bankCrest)
+    assert.ok(car.wheels.every(w=>w.snowDepth>.3 && w.length>.25 && w.length<.39))
+    assert.ok(Math.abs(car.body.translation().y-s.p.y-.545)<.03)
+  }
+})
 
 test('powder absorbs angled entries without launching the chassis',()=>{
   for (const kmh of [15,40,80]) {

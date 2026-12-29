@@ -1,0 +1,100 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { InputManager } from '../src/input/InputManager.js'
+
+class Control extends EventTarget {
+  constructor(action) {
+    super()
+    this.dataset={action}
+    this.style={}
+    this.captures=new Set()
+    this.classList={toggle:(_,down)=>{this.pressed=down}}
+  }
+  contains(target){return target===this}
+  getAttribute(){return this.dataset.action}
+  getBoundingClientRect(){return {left:0,width:200}}
+  setPointerCapture(id){this.captures.add(id)}
+  hasPointerCapture(id){return this.captures.has(id)}
+  releasePointerCapture(id){this.captures.delete(id)}
+}
+
+function emit(target,type,data={}){
+  const event=Object.assign(new Event(type,{cancelable:true}),data)
+  target.dispatchEvent(event)
+  return event.defaultPrevented
+}
+
+function setup(){
+  globalThis.window=new EventTarget()
+  globalThis.document=new EventTarget()
+  const elements={}
+  const nav=['light','wipe','reset','camera','sound','settings'].map(name=>new Control(name))
+  document.querySelectorAll=()=>nav
+  document.getElementById=id=>elements[id]??=new Control()
+  const actions=[]
+  const input=new InputManager(action=>actions.push(action))
+  function down(name,pointerId,clientX=200){
+    emit(input.controls[name],'pointerdown',{pointerId,clientX,pointerType:'touch',button:0})
+    assert.ok(input.controls[name].pressed)
+  }
+  return {input,down,actions}
+}
+
+test('touch fallback releases only the missing finger, even on the same pedal',()=>{
+  const {input,down}=setup()
+  const touches=[]
+  for(const [id,name] of ['gas','steer','gas'].entries()){
+    down(name,id+10)
+    const touch={target:input.controls[name],identifier:id}
+    touches.push(touch)
+    assert.ok(emit(document,'touchstart',{touches,changedTouches:[touch]}))
+  }
+  assert.ok(emit(document,'touchend',{touches:touches.slice(1)}))
+  assert.equal(input.activePointers.has(10),false)
+  assert.equal(input.poll().gas,1)
+  emit(document,'touchcancel',{touches:touches.slice(1,2)})
+  assert.equal(input.poll().gas,0)
+  assert.equal(input.poll().steer,1)
+  emit(document,'touchend',{touches:[]})
+  assert.equal(input.poll().steer,0)
+  assert.equal(input.thumb.style.left,'50%')
+})
+
+test('rapid taps trigger one action each and interruptions clear all held controls',()=>{
+  const {input,down,actions}=setup()
+  for(const name of ['light','wipe','reset','camera','sound']){
+    for(const type of ['pointerup','pointercancel','lostpointercapture']){
+      down(name,7)
+      emit(window,type,{pointerId:7})
+      assert.equal(input.touch[name],0)
+      assert.equal(input.controls[name].pressed,false)
+    }
+    assert.deepEqual(actions.splice(0),[name,name,name])
+  }
+  for(const type of ['blur','visibilitychange','contextmenu']){
+    for(const [id,name] of ['gas','steer','hand','brake','light'].entries())down(name,id)
+    emit(type==='visibilitychange'?document:window,type)
+    assert.equal(input.activePointers.size,0)
+    assert.ok(Object.values(input.touch).every(v=>v===0))
+    assert.ok(Object.values(input.controls).every(el=>!el.pressed))
+  }
+  assert.ok(emit(document,'gesturestart'))
+})
+
+test('poll repairs stale captures and visual state without clearing keyboard or wheel input',()=>{
+  const {input,down}=setup()
+  down('steer',1)
+  input.controls.steer.releasePointerCapture(1)
+  input.touch.gas=1
+  input.controls.gas.pressed=true
+  emit(window,'keydown',{code:'Space'})
+  navigator.getGamepads=()=>[{axes:[.6,-.5],buttons:[]}]
+  input.config.gas='minus:1'
+  const commands=input.poll()
+  assert.equal(commands.direct,true)
+  assert.ok(commands.steer>.55 && commands.steer<.6)
+  assert.equal(commands.gas,.5)
+  assert.equal(commands.hand,1)
+  assert.equal(input.activePointers.size,0)
+  assert.ok(Object.values(input.controls).every(el=>!el.pressed))
+})

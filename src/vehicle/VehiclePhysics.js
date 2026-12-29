@@ -1,6 +1,6 @@
 import * as T from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
-import { bankStart, bankCrest } from '../world/Track.js'
+import { bankStart, bankCrest, powderDepth } from '../world/Track.js'
 
 const V = T.Vector3
 const { clamp, damp, smoothstep } = T.MathUtils
@@ -53,7 +53,7 @@ export class VehiclePhysics {
     this.wheels = []
     for (const front of [true,false]) for (const sign of [-1,1]) {
       this.wheels.push({front, mount:new V(sign*.755,.115,front?-1.26:1.39),
-        point:new V(), length:.32, spin:0, omega:0, slipAngle:0, slipRatio:0, spray:0})
+        point:new V(), length:.32, spin:0, omega:0, slipAngle:0, slipRatio:0, snowDepth:0, spray:0})
     }
     this.rear = this.wheels.filter(w=>!w.front)
     this.reset(0)
@@ -68,7 +68,7 @@ export class VehiclePhysics {
     this.body.setAngvel(zero,true)
     Object.assign(this,{gear:1,rpm:950,shift:0,steer:0,speed:0,forwardSpeed:0,align:0,
       throttle:0,hand:0,turnLoad:0,accel:0,reverseTime:0,bank:0,brake:0})
-    for (const w of this.wheels) Object.assign(w,{omega:0,spin:0,length:.32,spray:0,slipRatio:0,slipAngle:0})
+    for (const w of this.wheels) Object.assign(w,{omega:0,spin:0,length:.32,snowDepth:0,spray:0,slipRatio:0,slipAngle:0})
   }
 
   transmission(input, speed, dt) {
@@ -146,7 +146,7 @@ export class VehiclePhysics {
       const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(origin,down),
         setup.rest+radius,true,RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC,0xffff0001)
       w.length = hit ? hit.timeOfImpact-radius : setup.rest
-      w.spray = 0
+      w.snowDepth = w.spray = 0
       if (!hit) { w.spin += dt*w.omega; continue }
       const point = w.point.copy(origin).addScaledVector(down,hit.timeOfImpact)
       const normal = new V().copy(hit.normal)
@@ -160,6 +160,7 @@ export class VehiclePhysics {
       const vx = velocityAt.dot(direction), vy = velocityAt.dot(side)
       const edge = Math.abs(near.right.dot(point.clone().sub(near.p)))
       const snow = smoothstep(edge,bankStart,bankCrest)
+      w.snowDepth = powderDepth(edge,snow)
       bank += snow*.25
       const hand = w.front ? 0 : this.hand
       const drive = w.front ? 0 : (torque*.5-Math.sign(w.mount.x)*transfer)*(1-hand)
@@ -190,7 +191,7 @@ export class VehiclePhysics {
       if (w.front) align += fy*.047
       lateral += fy
       const churn = Math.abs(w.omega*radius-vx)
-      w.spray = clamp((churn*.16+Math.abs(vy)*.13+snow*(churn+Math.abs(vx))*.32),0,1)
+      w.spray = clamp((churn*.16+Math.abs(vy)*.13+snow*(churn+Math.hypot(vx,vy))*.48),0,1)
     }
     for (const {impulse,point} of contacts) b.applyImpulseAtPoint(impulse,point,true)
     this.bank = bank

@@ -34,7 +34,12 @@ export class InputManager {
     this.config={...defaults}
     try{ Object.assign(this.config,JSON.parse(localStorage.getItem(key))) }catch{}
     this.keys=new Set()
-    this.touch={gas:0,brake:0,hand:0,steer:0}
+    this.touch={}
+    this.activePointers=new Map() // pointerId → control name
+    this.touchIds=new Map()
+    this.steerValues=new Map()
+    this.controls={gas:$('gas'),brake:$('brake'),hand:$('hand'),steer:$('steering')}
+    this.thumb=$('thumb')
     this.edges={}
     this.dialog=$('settings')
     this.form=$('controls')
@@ -62,7 +67,12 @@ export class InputManager {
       const shortcut=Object.keys(mappings).find(k=>mappings[k]===action).replace('Key','').replace('Escape','Esc')
       button.dataset.key=shortcut
       button.title=button.getAttribute('aria-label')+' ('+shortcut+')'
-      button.onclick=()=>{button.blur();this.trigger(action)}
+      this.controls[action]=button
+      // Pointer presses fire immediately. Keep keyboard and assistive clicks.
+      button.onclick=e=>{
+        if(e.detail===0&&!e.pointerType)this.trigger(action)
+        button.blur()
+      }
     })
     this.bindTouch()
     this.bindSettings()
@@ -72,47 +82,105 @@ export class InputManager {
 
   clear(){
     this.keys.clear()
-    for(const name of Object.keys(this.touch))this.touch[name]=0
-    document.querySelectorAll('.pressed').forEach(b=>b.classList.remove('pressed'))
-    $('thumb').style.left='50%'
+    for(const id of this.activePointers.keys())this.release(id)
+    this.syncTouch()
+  }
+
+  release(id){
+    const name=this.activePointers.get(id)
+    if(!name)return
+    this.activePointers.delete(id)
+    this.touchIds.delete(id)
+    this.steerValues.delete(id)
+    const el=this.controls[name]
+    // The browser may already have discarded the pointer on cancellation.
+    if(el.hasPointerCapture(id))el.releasePointerCapture(id)
+  }
+
+  syncTouch(){
+    // Rebuild held values from live captures, independently of keyboard and pad.
+    let steering=false
+    for(const name in this.controls)this.touch[name]=0
+    for(const [id,name] of this.activePointers){
+      if(!this.controls[name].hasPointerCapture(id)){
+        this.release(id)
+        continue
+      }
+      if(name==='steer')steering=true
+      this.touch[name]=name==='steer'?this.steerValues.get(id):1
+    }
+    for(const name in this.controls){
+      const down=name==='steer'?steering:!!this.touch[name]
+      this.controls[name].classList.toggle('pressed',down)
+    }
+    const x=this.touch.steer
+    this.thumb.style.left=x ? `calc(${50+x*50}% - ${x*28}px)` : '50%'
   }
 
   bindTouch(){
-    for(const name of ['hand','brake','gas','steering']) {
-      const el=$(name)
-      let pointer=null
-      const move=e=>{
-        if(e.pointerId!==pointer)return
-        if(name==='steering'){
-          const {left,width}=el.getBoundingClientRect()
-          const x=Math.max(-1,Math.min(1,(e.clientX-left-width/2)/(width/2-28)))
-          this.touch.steer=x
-          $('thumb').style.left=(width/2+x*(width/2-28))+'px'
-        } else {
-          this.touch[name]=1
-          el.classList.add('pressed')
-        }
-      }
-      el.onpointerdown=e=>{
-        if(pointer!==null)return
-        e.preventDefault()
-        el.setPointerCapture(e.pointerId)
-        pointer=e.pointerId
-        move(e)
-      }
-      el.onpointermove=move
-      el.onlostpointercapture=el.onpointerup=el.onpointercancel=e=>{
-        if(e.pointerId!==pointer)return
-        pointer=null
-        if(name==='steering'){
-          this.touch.steer=0
-          $('thumb').style.left='50%'
-        }else{
-          el.classList.remove('pressed')
-          this.touch[name]=0
-        }
-      }
+    const steer=e=>{
+      const {left,width}=this.controls.steer.getBoundingClientRect()
+      const x=(e.clientX-left-width/2)/Math.max(1,width/2-28)
+      this.steerValues.set(e.pointerId,Math.max(-1,Math.min(1,x)))
     }
+    for(const [name,el] of Object.entries(this.controls)){
+      el.addEventListener('pointerdown',e=>{
+        if(this.paused||e.button!==0)return
+        e.preventDefault()
+        const id=e.pointerId
+        this.release(id)
+        try{el.setPointerCapture(id)}catch{return}
+        this.activePointers.set(id,name)
+        if(e.pointerType==='touch')this.touchIds.set(id,null)
+        if(name==='steer')steer(e)
+        this.syncTouch()
+        if(el.dataset.action)this.trigger(name)
+      })
+    }
+    this.controls.steer.addEventListener('pointermove',e=>{
+      if(this.activePointers.get(e.pointerId)!=='steer')return
+      steer(e)
+      this.syncTouch()
+    })
+    const end=e=>{
+      this.release(e.pointerId)
+      this.syncTouch()
+    }
+    for(const event of ['pointerup','pointercancel','lostpointercapture'])
+      window.addEventListener(event,end,true)
+
+    // Touch.identifier and pointerId are different namespaces. Pair starts
+    // by original target so an interrupted finger cannot cancel another pedal.
+    const options={capture:true,passive:false}
+    const blockGesture=e=>{
+      if(e.cancelable&&(e.touches?.length>1||!this.dialog.contains(e.target)))e.preventDefault()
+    }
+    document.addEventListener('touchstart',e=>{
+      blockGesture(e)
+      for(const touch of Array.from(e.changedTouches)){
+        for(const [id,identifier] of this.touchIds){
+          if(identifier===null&&this.controls[this.activePointers.get(id)].contains(touch.target)){
+            this.touchIds.set(id,touch.identifier)
+            break
+          }
+        }
+      }
+    },options)
+    const touchEnd=e=>{
+      blockGesture(e)
+      const live=new Set(Array.from(e.touches,t=>t.identifier))
+      for(const [id,identifier] of this.touchIds)
+        if(!live.size||(identifier!==null&&!live.has(identifier)))this.release(id)
+      this.syncTouch()
+    }
+    document.addEventListener('touchend',touchEnd,options)
+    document.addEventListener('touchcancel',touchEnd,options)
+    document.addEventListener('gesturestart',e=>e.preventDefault(),options)
+    window.addEventListener('contextmenu',e=>{
+      e.preventDefault()
+      this.clear()
+    },true)
+    this.syncTouch()
   }
 
   bindSettings() {
@@ -171,6 +239,7 @@ export class InputManager {
   }
 
   poll(){
+    this.syncTouch()
     const cfg=this.config, pad=selected(cfg.pad)
     if(this.paused) {
       const p=selected(+$('pad').value)
