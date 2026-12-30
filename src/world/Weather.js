@@ -47,7 +47,7 @@ function skyDome(scene) {
 
 // Draw all three depth bands together. World-space wind plus camera motion gives
 // parallax at driving speed without streaming thousands of positions every frame.
-function snowfall(scene,mobile,sprite,beams) {
+function snowfall(scene,mobile,sprite,beams,lighting) {
   const random=randomSequence(731)
   const seeds=[],layers=[]
   function layer(count,near,far,size,alpha) {
@@ -62,13 +62,14 @@ function snowfall(scene,mobile,sprite,beams) {
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
-  const uniforms={...beams,sprite:{value:sprite},elapsed:{value:0},pixels:{value:1}}
+  const uniforms={...beams,...lighting,sprite:{value:sprite},elapsed:{value:0},pixels:{value:1}}
   const snow=new T.Points(geo,new T.ShaderMaterial({
     transparent:true,depthTest:true,depthWrite:false,uniforms,
     vertexShader:`
       attribute vec4 band;
       uniform float elapsed, pixels;
       uniform vec3 origin[2], aim[2];
+      uniform vec3 beamColor, lampPosition[5], lampColor[5];
       uniform float outerCone, innerCone, reach, strength;
       varying vec4 flake;
       void main(){
@@ -91,7 +92,13 @@ function snowfall(scene,mobile,sprite,beams) {
           beam=max(beam,cone*(1.-smoothstep(.35*reach,reach,length(ray))));
         }
         beam=min(1.,beam*strength);
-        flake=vec4(mix(vec3(.54,.69,1.),vec3(1.,.68,.38),beam),band.w*fade*(1.+beam*.85));
+        vec3 light=vec3(.28,.38,.55)+beam*beamColor;
+        for(int i=0;i<5;i++){
+          vec3 d=world-lampPosition[i];
+          float pool=1.-smoothstep(4.,190.,dot(d,d));
+          light+=1.5*lampColor[i]*pool*(1.-smoothstep(0.,3.,d.y));
+        }
+        flake=vec4(light,band.w*fade*(1.+beam*.55));
         gl_Position=projectionMatrix*p;
         gl_PointSize=clamp(pixels*band.z/max(1.,depth),2.,max(2.,pixels*.035));
       }`,
@@ -142,16 +149,16 @@ function particles(scene,sprite,size,count) {
 }
 
 export class Weather {
-  constructor(scene,mobile,beams) {
-    scene.background = new T.Color('#10192b')
-    scene.fog = new T.FogExp2('#10192b',.016)
-    scene.add(new T.HemisphereLight(0xa4c7ff,0x46556d,.14))
-    const moon = new T.DirectionalLight(0xaacfff,.14)
+  constructor(scene,mobile,beams,lighting) {
+    scene.background = new T.Color('#101a29')
+    scene.fog = new T.FogExp2('#101a29',.019)
+    scene.add(new T.HemisphereLight(0xb0d6ff,0x46556d,.16))
+    const moon = new T.DirectionalLight(0xb2d5ff,.12)
     moon.position.set(30,60,-40)
     scene.add(moon)
     this.sky=skyDome(scene)
     const sprite = filtered(new T.CanvasTexture(snowSprite()))
-    this.elapsed=snowfall(scene,mobile,sprite,beams)
+    this.elapsed=snowfall(scene,mobile,sprite,beams,lighting)
     this.powder=particles(scene,sprite,320,mobile?180:400)
     this.chunks=particles(scene,sprite,74,mobile?70:160)
     this.flows=[this.powder,this.chunks].map(group=>({

@@ -6,8 +6,9 @@ import { bankEdge } from './Track.js'
 const up=new T.Vector3(0,1,0)
 const lampOffset=bankEdge-.3
 const impactThreshold=2.5
-const amber=0xffbe73
-const lampIntensity=620
+const amber=new T.Color(0xff9b42)
+const ice=new T.Color(0xc6e3ff)
+const lampIntensity=760
 
 function reflective(material,beams) {
   material.side=T.DoubleSide
@@ -49,15 +50,25 @@ function reflective(material,beams) {
 
 function lampMaterial(a,glass) {
   const prefix=glass?'Glass_':'Flashlight_'
-  return new T.MeshStandardMaterial({
+  const material=new T.MeshStandardMaterial({
     transparent:glass,opacity:glass ? .78:1,depthWrite:!glass,
     side:glass?T.DoubleSide:T.FrontSide,
     map:a[prefix+'BaseColor'],roughnessMap:a[prefix+'Roughness'],
     metalnessMap:a[prefix+'Metallic'],metalness:1,
     normalMap:glass?null:a.Flashlight_Normal,
-    emissive:glass?amber:0,emissiveMap:glass?a.Glass_Emissive:null,
+    emissive:glass?0xffffff:0,emissiveMap:glass?a.Glass_Emissive:null,
     emissiveIntensity:glass?8:0
   })
+  // Instance colour normally affects the albedo only, not the bulb filament.
+  if(glass)material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+      #include <emissivemap_fragment>
+      #ifdef USE_COLOR
+        totalEmissiveRadiance*=vColor.rgb;
+      #endif
+    `)
+  }
+  return material
 }
 
 export class Roadside {
@@ -98,7 +109,8 @@ export class Roadside {
       if(s.i%25===17) {
         const side=s.i%50===17?1:-1
         const lamp=place(this.lamps,s,side*lampOffset,-side*Math.PI/2)
-        lamp.target=s.p.clone().addScaledVector(s.right,side*3.4)
+        lamp.color=this.lamps.length%2 ? ice : amber
+        lamp.target=s.p.clone().addScaledVector(s.right,side*2.35)
         lamp.head=head.clone().applyMatrix4(lamp.matrix)
         lamp.lit=true
         if(world) {
@@ -135,14 +147,19 @@ export class Roadside {
         instance(node.geometry,lampMaterial(assets,false),this.lamps)
       }
     })
-    this.halos=new Glow(this.lamps.length,amber,.28)
+    this.halos=new Glow(this.lamps.length,0xffffff,.28)
     this.halos.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(this.halos)
     this.pool=Array.from({length:5},()=>{
-      const light=new T.SpotLight(amber,lampIntensity,22,1.16,.92,2)
+      const light=new T.SpotLight(amber,lampIntensity,24,1.24,.86,2)
       scene.add(light,light.target)
       return light
     })
+    // The pool moves between lamps. Keep stable uniform references for fog and snow.
+    this.lighting={
+      lampPosition:{value:this.pool.map(light=>light.position)},
+      lampColor:{value:this.pool.map(light=>light.color)}
+    }
   }
 
   // Query after each Rapier step so a short overlap survives slow frames.
@@ -197,27 +214,32 @@ export class Roadside {
         const matrix=item.matrix
         const e=matrix.elements
         if ((position.x-e[12])**2+(position.z-e[14])**2>=145**2)continue
+        if(lit)mesh.setColorAt(mesh.count,item.color)
         mesh.setMatrixAt(mesh.count++,matrix)
       }
       if(!mesh.count)continue
       mesh.instanceMatrix.clearUpdateRanges()
       mesh.instanceMatrix.addUpdateRange(0,mesh.count*16)
       mesh.instanceMatrix.needsUpdate=true
+      if(lit)mesh.instanceColor.needsUpdate=true
     }
     for(const lamp of this.lamps) lamp.distance=lamp.lit?lamp.head.distanceToSquared(position):Infinity
     const halos=this.halos
     halos.count=0
-    for(const {head,distance} of this.lamps) {
-      if(distance<130**2)halos.addHalo(head.x,head.y,head.z,15,10)
+    for(const {head,distance,color} of this.lamps) {
+      if(distance<130**2)halos.addHalo(head.x,head.y,head.z,15,10,color)
     }
     halos.instanceMatrix.clearUpdateRanges()
     halos.instanceMatrix.addUpdateRange(0,halos.count*16)
     halos.instanceMatrix.needsUpdate=true
+    if(halos.count)halos.instanceColor.needsUpdate=true
     this.lamps.sort((a,b)=>a.distance-b.distance)
     this.pool.forEach((light,i)=>{
       const lamp=this.lamps[i]
       light.intensity=lamp?.lit ? lampIntensity:0
+      if(!light.intensity)light.color.set(0)
       if(!light.intensity)return
+      light.color.copy(lamp.color)
       light.position.copy(lamp.head)
       light.target.position.copy(lamp.target)
     })

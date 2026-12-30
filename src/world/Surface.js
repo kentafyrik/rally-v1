@@ -48,8 +48,12 @@ export function snowMaterial(assets,width,length) {
       float x = m.x-center;
       float offset = abs(x)-.755;
       float drift = texture2D(edgeNoise,vec2(m.x*.46,m.y/${period(4.8)})).r-.5;
+      // Wind redistributes powder in long patches along the road. Sample
+      // the same periodic field on a second scale so the lap seam stays closed.
+      float powder = texture2D(edgeNoise,vec2(m.x*.09,m.y/${period(48)})).r-.5;
+      albedo *= 1.+.42*powder;
       float aa = min(.18,.5*fwidth(x));
-      float wheel = abs(offset)+drift*.19+grain*.08;
+      float wheel = abs(offset)+drift*.19+grain*.08+powder*.14;
       float rut = 1.-smoothstep(.045-aa,.31+aa,wheel);
       float wear = 1.-smoothstep(.09-aa,.55+aa,wheel+drift*.14);
 
@@ -75,12 +79,12 @@ export function snowMaterial(assets,width,length) {
       if(rut>0.) {
         const float tile = ${period(2.45)};
         vec4 polish = textureGrad(icenormal,m/tile,dx/tile,dy/tile);
-        polish.a = min(.28,.18+.30*polish.a+.018*groove);
+        polish.a = clamp(.18+.30*polish.a+.018*groove+.26*powder,.16,.38);
         surface.rgb = mix(surface.rgb,polish.rgb,.78*rut);
         surface.a = mix(surface.a,polish.a,rut);
         vec3 iceTint = textureGrad(icecolor,m/tile,dx/tile,dy/tile).rgb;
-        albedo = mix(albedo,vec3(.24,.30,.36)+iceTint,.43*rut);
-        albedo *= 1.-.065*groove;
+        albedo = mix(albedo,vec3(.18,.24,.31)+iceTint,.53*rut);
+        albedo *= 1.-.10*groove;
       }
       // Reuse the snow normal at a finer scale for nearby snow crystals.
       float detail = 1.-smoothstep(.014,.045,max(length(dx),length(dy)));
@@ -107,7 +111,7 @@ export function snowMaterial(assets,width,length) {
       if(shoulder>0.) {
         const float tile = ${period(2.6)};
         surface = mix(surface,textureGrad(banknormal,m/tile,dx/tile,dy/tile),shoulder);
-        albedo = mix(albedo,textureGrad(bankcolor,m/tile,dx/tile,dy/tile).rgb*1.45,shoulder);
+        albedo = mix(albedo,textureGrad(bankcolor,m/tile,dx/tile,dy/tile).rgb*(1.52+powder),shoulder);
       }
       diffuseColor.rgb *= albedo;
     `).replace('#include <roughnessmap_fragment>','float roughnessFactor = surface.a;')
@@ -122,10 +126,10 @@ export function snowMaterial(assets,width,length) {
         // specular glints through but limit outliers from grazing ice normals.
         float nearField = smoothstep(2.,10.,vViewPosition.z);
         reflectedLight.directDiffuse *= mix(.075,1.,nearField);
-        reflectedLight.directDiffuse /= 1.+reflectedLight.directDiffuse.r*mix(1.65,1.22,nearField);
+        reflectedLight.directDiffuse /= 1.+max3(reflectedLight.directDiffuse)*mix(1.58,.98,nearField);
         float grazing = 1.-saturate(dot(normal,geometryViewDir));
         reflectedLight.directSpecular *= 1.+1.8*rut*grazing*grazing;
-        reflectedLight.directSpecular /= 1.+reflectedLight.directSpecular.r*mix(1.1,.46,nearField);
+        reflectedLight.directSpecular /= 1.+max3(reflectedLight.directSpecular)*mix(1.1,.50,nearField);
       `)
   }
   return material

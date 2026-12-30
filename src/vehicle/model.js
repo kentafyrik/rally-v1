@@ -1,7 +1,28 @@
 import * as T from 'three'
 import { Glow } from '../world/Glow.js'
 
-const halogen=0xffc586
+const halogen=0xffd448
+
+// Project a soft dipped cutoff and a long central hotspot. Both headlights
+// share a single precomputed cookie for each mode, without shadow cameras rendering.
+function beamMap(high) {
+  const size=128
+  const data=new Uint8Array(size*size*4)
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++) {
+    const u=(x+.5)*2/size-1, v=(y+.5)*2/size-1
+    const spread=Math.exp(-1.7*u*u-5*v*v)
+    const hotspot=Math.exp(-8*u*u-50*(v+.025)**2)
+    const cutoff=high ? 1 : 1-.94*T.MathUtils.smoothstep(v,.02,.16)
+    const power=cutoff*(.12+.47*spread+.41*hotspot)
+    const offset=(y*size+x)*4
+    data.fill(Math.round(power*255),offset,offset+3)
+    data[offset+3]=255
+  }
+  const map=new T.DataTexture(data,size,size)
+  map.minFilter=map.magFilter=T.LinearFilter
+  map.needsUpdate=true
+  return map
+}
 
 export const paint = (color, metalness=0, roughness=.65) => new T.MeshStandardMaterial({color,metalness,roughness})
 export function part(parent,geometry,material,x=0,y=0,z=0) {
@@ -22,6 +43,8 @@ export function group(parent,x=0,y=0,z=0) {
 
 export class Headlights {
   constructor(car) {
+    this.low=beamMap(false)
+    this.high=beamMap(true)
     this.haze=new Glow(4,halogen,0)
     car.add(this.haze)
     this.lights=[-1,1].map(sign=>{
@@ -34,7 +57,8 @@ export class Headlights {
       return lamp
     })
     const pair=()=>({value:[new T.Vector3(),new T.Vector3()]})
-    this.beams={origin:pair(),aim:pair(),outerCone:{value:0},innerCone:{value:0},reach:{value:0},strength:{value:0}}
+    this.beams={origin:pair(),aim:pair(),outerCone:{value:0},innerCone:{value:0},reach:{value:0},
+      strength:{value:0},beamColor:{value:this.lights[0].color}}
   }
 
   update(mode) {
@@ -42,7 +66,8 @@ export class Headlights {
     this.haze.visible=mode!==0
     this.haze.material.uniforms.gain.value=mode===2 ? .032 : .019
     this.lights.forEach((lamp,i)=>{
-      lamp.intensity=[0,260,680][mode]
+      lamp.map=mode===2?this.high:this.low
+      lamp.intensity=[0,420,900][mode]
       lamp.distance=mode===2?115:55
       lamp.angle=mode===2 ? .54 : .78
       lamp.target.position.y=mode===2?-.16:-.78

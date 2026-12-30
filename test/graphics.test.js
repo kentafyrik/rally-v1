@@ -164,16 +164,20 @@ test('reflectors receive world-space headlight directions and turn off with head
   assert.equal(lights.haze.material.depthWrite,false)
   const lowGlow=lights.haze.material.uniforms.gain.value
   for(const lamp of lights.lights) {
-    assert.equal(lamp.color.getHex(),0xffc586)
+    assert.equal(lamp.color.getHex(),0xffd448)
     assert.equal(lamp.decay,2)
     assert.equal(lamp.penumbra,.96)
-    assert.equal(lamp.intensity,260)
+    assert.equal(lamp.intensity,420)
+    assert.equal(lamp.map,lights.low)
   }
   assert.ok(lights.beams.origin.value[0].x>39)
   assert.ok(lights.beams.aim.value.every(v=>v.x<-.99))
   const low=lights.beams.reach.value
   lights.update(2)
-  assert.ok(lights.lights.every(light=>light.intensity===680))
+  assert.ok(lights.lights.every(light=>light.intensity===900 && light.map===lights.high))
+  const brightness=(map,y)=>map.image.data[4*(map.image.width*y+64)]
+  assert.ok(brightness(lights.low,76)<brightness(lights.high,76)*.1)
+  assert.ok(brightness(lights.low,64)>brightness(lights.low,40))
   assert.ok(lights.haze.material.uniforms.gain.value>lowGlow)
   assert.ok(lights.beams.reach.value>low)
   lights.update(0)
@@ -217,6 +221,12 @@ test('soft halos and spots share the transformed glass centre on either side of 
     const centre=new T.Vector3(0,6,1.25).applyMatrix4(road.lamps[i].matrix)
     assert.ok(new T.Vector3().setFromMatrixPosition(matrix).distanceTo(centre)<1e-5)
     assert.ok(road.pool[i].position.equals(centre))
+    const color=new T.Color()
+    road.halos.getColorAt(i,color)
+    assert.equal(color.getHex(),i===0?0xc6e3ff:0xff9b42)
+    assert.equal(road.pool[i].color.getHex(),color.getHex())
+    road.batches.find(batch=>batch.lit).mesh.getColorAt(i,color)
+    assert.equal(road.pool[i].color.getHex(),color.getHex())
     assert.deepEqual(new T.Vector3().setFromMatrixScale(matrix).toArray(),[15,10,1])
   }
 })
@@ -226,9 +236,8 @@ test('the same five spots follow the closest lamps as the car moves',()=>{
   const pool=scene.children.filter(o=>o.isSpotLight)
   assert.equal(pool.length,5)
   for(const lamp of pool) {
-    assert.equal(lamp.color.getHex(),0xffbe73)
-    assert.equal(lamp.intensity,620)
-    assert.equal(lamp.penumbra,.92)
+    assert.equal(lamp.intensity,760)
+    assert.equal(lamp.penumbra,.86)
     assert.equal(lamp.decay,2)
   }
   for(const z of [-380,-12,-190]) {
@@ -236,6 +245,10 @@ test('the same five spots follow the closest lamps as the car moves',()=>{
     const nearest=road.lamps.map(l=>l.head.distanceTo(eye)).sort((a,b)=>a-b).slice(0,5)
     road.update(eye)
     assert.deepEqual(pool.map(l=>l.position.distanceTo(eye)),nearest)
+    pool.forEach((light,i)=>{
+      assert.ok(road.lighting.lampColor.value[i].equals(road.lamps[i].color))
+      assert.ok(road.lighting.lampPosition.value[i].equals(road.lamps[i].head))
+    })
   }
 })
 

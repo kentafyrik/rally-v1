@@ -10,7 +10,13 @@ export class Glow extends T.InstancedMesh {
       vertexShader:`
         varying vec2 radial;
         varying float fade;
+        varying vec3 lightColor;
+        uniform vec3 tint;
         void main() {
+          lightColor=tint;
+          #ifdef USE_INSTANCING_COLOR
+            lightColor*=instanceColor;
+          #endif
           vec4 center=modelViewMatrix*instanceMatrix[3];
           center.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
           radial=uv*2.-1.;
@@ -18,7 +24,7 @@ export class Glow extends T.InstancedMesh {
           gl_Position=projectionMatrix*center;
         }`,
       fragmentShader:`
-        uniform vec3 tint;
+        varying vec3 lightColor;
         uniform float gain;
         varying vec2 radial;
         varying float fade;
@@ -26,7 +32,7 @@ export class Glow extends T.InstancedMesh {
           float r2=dot(radial,radial);
           float core=exp2(-180.*r2);
           float mist=exp2(-6.*r2)*(1.-smoothstep(.5,1.,r2));
-          gl_FragColor=vec4(tint,gain*fade*mix(mist,core,.55));
+          gl_FragColor=vec4(lightColor,gain*fade*mix(mist,core,.55));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
@@ -37,8 +43,9 @@ export class Glow extends T.InstancedMesh {
     this.transform=new T.Matrix4()
   }
 
-  addHalo(x,y,z,width,height) {
+  addHalo(x,y,z,width,height,color) {
     this.transform.makeScale(width,height,1).setPosition(x,y,z)
+    if(color)this.setColorAt(this.count,color)
     this.setMatrixAt(this.count++,this.transform)
   }
 }

@@ -22,12 +22,15 @@ function frost(material) {
     shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <alphatest_fragment>',`
       #include <alphatest_fragment>
       float noise = .5+.25*sin(dot(branch,vec3(4.,2.,6.)))+.25*sin(dot(branch,vec3(11.,9.,-14.)));
-      float snow = smoothstep(.58,.95,vWorldNormal.y)*smoothstep(.17,.82,noise);
-      diffuseColor.rgb = mix(diffuseColor.rgb*vec3(.58,.77,.69),vec3(.38,.46,.56),snow*.44);
+      // The two-sided needle cards have mixed winding. Keep the snow mask
+      // fixed in world space when the driver sees the other side of a branch.
+      float shelf = smoothstep(.08,.76,abs(vWorldNormal.y));
+      float snow = shelf*smoothstep(.27,.79,noise+diffuseColor.g*.4);
+      diffuseColor.rgb = mix(diffuseColor.rgb*vec3(.52,.71,.66),vec3(.58,.67,.78),snow*.78);
     `).replace('#include <lights_fragment_end>',`
       #include <lights_fragment_end>
-      reflectedLight.directDiffuse *= .78;
-      reflectedLight.directSpecular *= .45;
+      reflectedLight.directDiffuse *= .75+.33*snow;
+      reflectedLight.directSpecular *= .28;
     `)
   }
 }

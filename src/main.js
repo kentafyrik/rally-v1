@@ -39,8 +39,8 @@ async function start() {
   scene.add(car)
   const interior=new CarInterior(car,assets.bmw,anisotropy)
   const headlights=new Headlights(car)
-  const weather=new Weather(scene,mobile,headlights.beams)
   const roadside=new Roadside(scene,track,assets,headlights.beams,world)
+  const weather=new Weather(scene,mobile,headlights.beams,roadside.lighting)
   const hud=new Hud(track)
   const state={lights:1,wipers:false,audio}
   hud.switches(state)
