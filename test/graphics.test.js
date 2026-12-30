@@ -59,6 +59,11 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
   assert.equal(composer.passes[1].enabled,true)
   const {threshold,strength,radius}=composer.passes[1]
   assert.deepEqual([threshold,strength,radius],[.92,.39,.54])
+  for(const blur of composer.passes[1].separableBlurMaterials) {
+    const weights=blur.uniforms.gaussianCoefficients.value
+    assert.ok(weights.at(-1)<.08*weights[0])
+    assert.ok(weights.every((w,i)=>w>0 && (!i || w<weights[i-1])))
+  }
   for(let i=0;i<150;i++)render(1/30)
   check(1688,780)
   assert.equal(composer.passes[1].enabled,false)
@@ -236,7 +241,7 @@ test('soft halos and spots share the transformed glass centre on either side of 
     assert.ok(road.pool[i].position.equals(centre))
     const color=new T.Color()
     road.halos.getColorAt(i,color)
-    assert.equal(color.getHex(),i===0?0xc6e3ff:0xff9b42)
+    assert.equal(color.getHex(),i===0?0xff9b42:0xc6e3ff)
     assert.equal(road.pool[i].color.getHex(),color.getHex())
     road.batches.find(batch=>batch.lit).mesh.getColorAt(i,color)
     assert.equal(road.pool[i].color.getHex(),color.getHex())
@@ -431,4 +436,54 @@ test('wipers clean the swept arc, retain edge drops and finish the return stroke
   assert.ok(glass.streaks.length>0)
   for(let i=0;i<30;i++)glass.update(1/60,false,vehicle,1)
   assert.equal(glass.streaks.length,0)
+})
+
+test('motion exposure reprojects world points and skips the first frame and respawns',async t=>{
+  const { NightOutput }=await import('../src/NightOutput.js')
+  const { Weather }=await import('../src/world/Weather.js')
+  const {road}=fixture()
+  const camera=new CockpitCamera()
+  camera.resize(16/9)
+  camera.position.set(.1,.55,1.2)
+  const motion={lastView:{value:new T.Matrix4()},frameTime:{value:0}}
+  const weather=Object.assign(Object.create(Weather.prototype),{
+    sky:new T.Group(),snow:{elapsed:{value:0}},motion,previousEye:new T.Vector3(),
+    previousView:new T.Matrix4(),trail:{update(){}},hasHistory:false
+  })
+  const output=new NightOutput(camera,road.lighting,T.HalfFloatType,motion,false)
+  t.after(()=>output.dispose())
+  const renderer={setRenderTarget(){},render(){},outputColorSpace:T.SRGBColorSpace,toneMapping:T.ACESFilmicToneMapping}
+  const draw=()=>{
+    weather.update(1/60,null,null,camera)
+    output.render(renderer,{}, {texture:{},depthTexture:{}})
+    return output.uniforms.shutter.value
+  }
+  assert.equal(draw(),0)
+  const p=new T.Vector3(5,.2,-17)
+  const previous=p.clone().project(camera)
+  camera.position.z-=.35
+  camera.rotation.y=.012
+  assert.ok(Math.abs(draw()-1.02)<1e-6)
+  const reconstructed=p.clone().project(camera).applyMatrix4(output.uniforms.toPrevious.value)
+  assert.ok(reconstructed.distanceTo(previous)<1e-6)
+  camera.position.z-=25
+  assert.equal(draw(),0)
+  assert.ok(motion.lastView.value.equals(camera.matrixWorldInverse))
+})
+
+test('mirror lighting follows the lamp pool and snow clears after the tyres regain grip',async()=>{
+  const { Mirrors }=await import('../src/vehicle/Mirrors.js')
+  const {road}=fixture()
+  const mirrors=new Mirrors(road.lighting,{value:null})
+  const section={p:new T.Vector3(23,1,-42),right:new T.Vector3(1,0,0),bend:.7}
+  const vehicle={track:{at:()=>section},index:20,rear:[{spray:1},{spray:1}]}
+  for(let k=0;k<30;k++)mirrors.update(vehicle,1/60)
+  const u=mirrors.uniforms
+  assert.ok(u.roadCentre.value.equals(section.p))
+  assert.equal(u.lampColor,road.lighting.lampColor)
+  assert.ok(u.plume.value>.8 && u.plume.value<1)
+  for(const wheel of vehicle.rear)wheel.spray=0
+  for(let k=0;k<60;k++)mirrors.update(vehicle,1/60)
+  assert.ok(u.plume.value<.02)
+  mirrors.dispose()
 })

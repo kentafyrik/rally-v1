@@ -68,11 +68,11 @@ function wetGlass(map,lighting) {
       void main(){
         st=uv;
         vec3 dir=normalize((modelMatrix*vec4(position,1.)).xyz-cameraPosition);
-        wetLight=vec3(.33,.42,.52);
+        wetLight=vec3(.45,.55,.64);
         for(int i=0;i<5;i++){
           vec3 d=lampPosition[i]-cameraPosition;
           float facing=max(dot(dir,normalize(d)),0.);
-          float glow=.24*pow(facing,3.)+1.65*pow(facing,68.);
+          float glow=.36*pow(facing,3.)+1.85*pow(facing,50.);
           wetLight+=lampColor[i]*glow*(1.-smoothstep(6.,46.,length(d)));
         }
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
@@ -162,10 +162,10 @@ export class Windshield {
     const brightness=[.67,.94,1][lights]
     const crosswind=Math.sin(slip)*speed
     const splash=bank*T.MathUtils.smoothstep(speed,2,13)
-    const rate=83+speed*5.6+splash*360
-    for(let n=Math.random();n<delta*rate && this.drops.length<650;n++) {
+    const rate=128+speed*7.8+splash*360
+    for(let n=Math.random();n<delta*rate && this.drops.length<800;n++) {
       this.drops.push({x:(Math.random()-.5)*width,y:Math.random()*height,age:0,
-        r:(.003+Math.random()*.005)*(1+.5*splash),stick:.12+Math.random()*.24})
+        r:(.003+Math.random()*.005)*(1+.5*splash),stick:.2+Math.random()*.34})
     }
     this.drops=this.drops.filter(d=>{
       d.age+=delta
@@ -181,7 +181,7 @@ export class Windshield {
       d.y+=flow*(.00004*speed*speed-.019)
       const alpha=brightness*(1-T.MathUtils.smoothstep(d.age,1,3))
       if(ice>0) {
-        c.globalAlpha=.42*alpha*ice
+        c.globalAlpha=.55*alpha*ice
         c.drawImage(this.flake,d.x-r,d.y-r,2*r,2*r)
       }
       if(ice<1) {

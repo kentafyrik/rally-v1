@@ -57,7 +57,7 @@ function lampMaterial(a,glass) {
     metalnessMap:a[prefix+'Metallic'],metalness:1,
     normalMap:glass?null:a.Flashlight_Normal,
     emissive:glass?0xffffff:0,emissiveMap:glass?a.Glass_Emissive:null,
-    emissiveIntensity:glass?8:0
+    emissiveIntensity:glass?5.8:0
   })
   // Instance colour normally affects the albedo only, not the bulb filament.
   if(glass)material.onBeforeCompile=shader=>{
@@ -106,10 +106,11 @@ export class Roadside {
         const turn=Math.sign(s.bend)
         place(turn>0?right:left,s,-turn*5.55,turn*.22,1.44)
       }
-      if(s.i%25===17) {
-        const side=s.i%50===17?1:-1
+      // Start in the warm pool, looking towards the first cold lamp.
+      if(s.i%25===3) {
+        const side=s.i%50===3?1:-1
         const lamp=place(this.lamps,s,side*lampOffset,-side*Math.PI/2)
-        lamp.color=this.lamps.length%2 ? ice : amber
+        lamp.color=this.lamps.length%2 ? amber : ice
         lamp.target=s.p.clone().addScaledVector(s.right,side*2.35)
         lamp.head=head.clone().applyMatrix4(lamp.matrix)
         lamp.lit=true

@@ -76,6 +76,19 @@ test('easing off at the limiter shifts up early and restores grip',()=>{
   assert.ok(car.rear.every(w=>w.slipRatio<.2))
 })
 
+test('a held accelerator key launches cleanly and still breaks rear grip in a turn',()=>{
+  const pedal={digitalGas:true,gas:1}
+  car.reset(0)
+  drive(car,.5)
+  drive(car,6,pedal)
+  assert.ok(car.speed*3.6>65 && car.speed*3.6<78)
+  assert.equal(car.gear,2)
+  assert.ok(car.rear.every(w=>Math.abs(w.slipRatio)<.25))
+  drive(car,.65,{...pedal,steer:1})
+  assert.ok(car.rear.every(w=>w.slipRatio>.25))
+  assert.ok(car.slip<-.045)
+})
+
 function placeOnStraight(x,angle=0,kmh=0) {
   car.reset(40)
   const p=car.body.translation()
@@ -85,6 +98,49 @@ function placeOnStraight(x,angle=0,kmh=0) {
   car.body.setLinvel(new T.Vector3(0,0,-kmh/3.6).applyQuaternion(car.body.rotation()),true)
   for (const w of car.wheels) w.omega=kmh/3.6/.337
 }
+
+test('the virtual column builds speed, unwinds through centre and settles, hardware stays direct',()=>{
+  for(const sign of [-1,1]) {
+    placeOnStraight(0,0,72)
+    car.gear=2
+    drive(car,.1)
+    const rim=()=>sign*car.steer*450/.575
+    drive(car,.2,{steer:sign})
+    assert.ok(rim()>65 && rim()<85)
+    const velocity=car.steerRate
+    drive(car,fixedStep)
+    assert.ok(sign*car.steerRate>0 && Math.abs(car.steerRate)<Math.abs(velocity))
+    drive(car,.1-fixedStep)
+    assert.ok(rim()>40 && rim()<58)
+    drive(car,.25)
+    assert.ok(rim()<0 && rim()>-9)
+    drive(car,.6)
+    assert.ok(Math.abs(rim())<1)
+    drive(car,fixedStep,{steer:sign*.5,direct:true})
+    assert.equal(car.steer,sign*.575*.5)
+    assert.equal(car.steerRate,0)
+    drive(car,.1,{steer:sign})
+    car.reset()
+    assert.equal(car.steerRate,0)
+    assert.equal(car.steer,0)
+  }
+})
+
+test('caster unwinds a slide while deliberate countersteer catches yaw sooner',()=>{
+  function turn(counter) {
+    placeOnStraight(0,0,86.4)
+    car.gear=3
+    drive(car,.65)
+    drive(car,100*fixedStep,{steer:1,hand:1})
+    assert.ok(car.steer>0 && car.slip<-.1)
+    drive(car,.3,{steer:counter})
+    assert.ok(!car.bank && car.slip<-.2)
+    return {rack:car.steer,yaw:car.body.angvel().y}
+  }
+  const free=turn(0),corrected=turn(-1)
+  assert.ok(free.rack<-.06 && corrected.rack<free.rack-.1)
+  assert.ok(free.yaw<-.22 && Math.abs(corrected.yaw)<.12)
+})
 
 test('suspension rays pass through the visible crest to road level on both sides',()=>{
   const s=track.at(40)

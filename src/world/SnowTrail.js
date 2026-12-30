@@ -9,7 +9,9 @@ function powderMap() {
     const density=.62+n(u,v,5)*.65+n(u,v,12)*.4+n(u,v,29)*.25+n(u,v,70)*.16
     data[i]=255*T.MathUtils.clamp(density,0,1)
   }
-  return filtered(new T.DataTexture(data,size,size,T.RedFormat))
+  const map=new T.DataTexture(data,size,size,T.RedFormat)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  return filtered(map)
 }
 
 // World-space centres survive the car leaving the cloud. Billboards have

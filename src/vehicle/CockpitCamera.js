@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // Local chassis coordinates. The wheel centre is at (-.381, .331, -.227).
-const eye=new T.Vector3(-.372,.622,.17)
+const eye=new T.Vector3(-.337,.622,.255)
 const {clamp,smoothstep,degToRad}=T.MathUtils
 
 // Exact critically damped spring for a constant target over a frame.
@@ -23,7 +23,7 @@ export class CockpitCamera extends T.PerspectiveCamera {
     this.heave=spring(16)
     this.surge=spring(11)
     this.sway=spring(12)
-    this.look=spring(13)
+    this.look=spring(15)
     this.speedFov=spring(5)
     this.widen=0
     this.baseFov=this.fov
@@ -43,13 +43,13 @@ export class CockpitCamera extends T.PerspectiveCamera {
     // swing the driver's gaze across the cabin when reversing or spinning.
     const moving=smoothstep(vehicle.forwardSpeed,2,10)
     const slip=vehicle.slip*smoothstep(Math.abs(vehicle.slip),.025,.13)
-    const look=this.look(moving*clamp(slip*.94,-.54,.54),dt)
+    const look=this.look(moving*clamp(slip*1.08,-.54,.54),dt)
     const heave=this.heave(clamp(-vehicle.body.linvel().y*.009,-.015,.015),dt)
     this.position.copy(eye)
     this.position.x-=sway*.008
     this.position.y+=heave
     this.position.z+=surge*.0048
-    this.rotation.set(-.17+surge*.0028,-look,degToRad(.66)*sway,'YXZ')
+    this.rotation.set(-.17+surge*.004,-look,degToRad(.66)*sway,'YXZ')
 
     const widen=this.speedFov(3*smoothstep(vehicle.forwardSpeed,6,34),dt)
     if(Math.abs(widen-this.widen)>.005) {

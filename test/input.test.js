@@ -80,6 +80,19 @@ test('touch fallback releases only the missing finger, even on the same pedal',(
   assert.equal(input.thumb.style.left,'50%')
 })
 
+test('only the accelerator keys request automatic pedal modulation',()=>{
+  const {input,down}=setup()
+  for(const code of ['KeyW','ArrowUp']) {
+    emit(window,'keydown',{code})
+    assert.equal(input.poll().digitalGas,true)
+    emit(window,'keyup',{code})
+    assert.equal(input.poll().digitalGas,false)
+  }
+  down('gas',1)
+  assert.equal(input.poll().gas,1)
+  assert.equal(input.poll().digitalGas,false)
+})
+
 test('rapid taps trigger one action each and interruptions clear all held controls',()=>{
   const {input,down,actions}=setup()
   for(const name of ['light','wipe','reset','sound']){
@@ -135,10 +148,10 @@ test('analog throttle follows one finger while steering, braking and pulling the
   down('hand',4)
   for(const [clientY,gas] of [[120,.5],[80,.75],[10,1],[250,0]]) {
     emit(input.controls.gas,'pointermove',{pointerId:1,clientY})
-    assert.deepEqual(input.poll(),{direct:false,gas,steer:-1,brake:1,hand:1})
+    assert.deepEqual(input.poll(),{direct:false,digitalGas:false,gas,steer:-1,brake:1,hand:1})
     assert.equal(input.controls.gas['aria-valuenow'],String(100*gas))
   }
   emit(input.controls.gas,'pointermove',{pointerId:1,clientY:50})
   emit(window,'pointerup',{pointerId:1})
-  assert.deepEqual(input.poll(),{direct:false,gas:0,steer:-1,brake:1,hand:1})
+  assert.deepEqual(input.poll(),{direct:false,digitalGas:false,gas:0,steer:-1,brake:1,hand:1})
 })

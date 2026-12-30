@@ -48,7 +48,7 @@ function skyDome(scene) {
 
 // Draw all three depth bands together. World-space wind plus camera motion gives
 // parallax at driving speed without streaming thousands of positions every frame.
-function snowfall(scene,mobile,beams,lighting) {
+function snowfall(scene,mobile,beams,lighting,motion) {
   const random=randomSequence(731)
   const seeds=[],layers=[]
   function layer(count,near,far,size,alpha) {
@@ -57,14 +57,13 @@ function snowfall(scene,mobile,beams,lighting) {
       layers.push(near,far,size*(.64+.72*random()),alpha*(.55+.45*random()))
     }
   }
-  layer(mobile?2200:4700,14,62,.10,.22) // dust
-  layer(mobile?950:2000,2.8,23,.076,.28) // falling snow
-  layer(mobile?64:108,1.05,5.8,.085,.14) // defocused foreground
+  layer(mobile?2550:5800,14,62,.088,.23) // dust
+  layer(mobile?1250:2800,2.8,23,.056,.26) // falling snow
+  layer(mobile?64:108,1.05,5.8,.074,.118) // defocused foreground
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
-  const uniforms={...beams,...lighting,elapsed:{value:0},pixels:{value:1},
-    lastView:{value:new T.Matrix4()},frameTime:{value:0}}
+  const uniforms={...beams,...lighting,...motion,elapsed:{value:0},pixels:{value:1}}
   const snow=new T.Points(geo,new T.ShaderMaterial({
     transparent:true,depthTest:true,depthWrite:false,uniforms,
     vertexShader:`
@@ -101,13 +100,13 @@ function snowfall(scene,mobile,beams,lighting) {
           beam=max(beam,cone*(1.-smoothstep(.35*reach,reach,length(ray))));
         }
         beam=min(1.,beam*strength);
-        vec3 light=vec3(.28,.38,.55)+beam*beamColor;
+        vec3 light=vec3(.29,.34,.42)+beam*beamColor;
         for(int i=0;i<5;i++){
           vec3 d=world-lampPosition[i];
           float pool=1.-smoothstep(4.,190.,dot(d,d));
           light+=1.5*lampColor[i]*pool*(1.-smoothstep(0.,3.,d.y));
         }
-        flake=vec4(light,band.w*fade*(1.+beam*.55));
+        flake=vec4(light,band.w*fade*(1.+beam*.42));
         gl_Position=projectionMatrix*p;
         float width=clamp(pixels*band.z/depth,2.,max(2.,pixels*.031));
         // Reproject the same flake, including wind and head rotation. A fixed
@@ -150,26 +149,29 @@ function snowfall(scene,mobile,beams,lighting) {
 export class Weather {
   constructor(scene,mobile,beams,lighting) {
     scene.background = new T.Color('#101a29')
-    scene.fog = new T.FogExp2('#101a29',.019)
-    scene.add(new T.HemisphereLight(0xb0d6ff,0x46556d,.16))
-    const moon = new T.DirectionalLight(0xb2d5ff,.12)
+    scene.fog = new T.FogExp2('#1d2733',.021)
+    scene.add(new T.HemisphereLight(0xd5e6ff,0x6b645e,.18))
+    const moon = new T.DirectionalLight(0xc4daf7,.105)
     moon.position.set(30,60,-40)
     scene.add(moon)
     this.sky=skyDome(scene)
-    this.snow=snowfall(scene,mobile,beams,lighting)
+    this.motion={lastView:{value:new T.Matrix4()},frameTime:{value:0}}
+    this.snow=snowfall(scene,mobile,beams,lighting,this.motion)
     this.trail=new SnowTrail(mobile,beams,lighting)
     scene.add(this.trail)
     this.previousView=new T.Matrix4()
     this.previousEye=new T.Vector3()
+    this.hasHistory=false
   }
 
   update(dt,car,vehicle,camera) {
     camera.getWorldPosition(this.sky.position)
     this.snow.elapsed.value+=dt
     // Suppress camera streaks across a reset or a respawn.
-    const continuous=dt>0 && this.sky.position.distanceToSquared(this.previousEye)<64
-    this.snow.frameTime.value=continuous?dt:0
-    this.snow.lastView.value.copy(continuous?this.previousView:camera.matrixWorldInverse)
+    const continuous=this.hasHistory && dt>0 && this.sky.position.distanceToSquared(this.previousEye)<64
+    this.hasHistory=true
+    this.motion.frameTime.value=continuous?dt:0
+    this.motion.lastView.value.copy(continuous?this.previousView:camera.matrixWorldInverse)
     this.previousEye.copy(this.sky.position)
     this.previousView.copy(camera.matrixWorldInverse)
     this.trail.update(dt,car,vehicle)

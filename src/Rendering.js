@@ -43,7 +43,7 @@ export class Quality {
   }
 }
 
-export function rendering(renderer,scene,camera,mobile,mode='auto',lights) {
+export function rendering(renderer,scene,camera,mobile,mode='auto',lights,motion) {
   const gl=renderer.getContext()
   const hdr=renderer.extensions.has('EXT_color_buffer_float') ||
     renderer.extensions.has('EXT_color_buffer_half_float')
@@ -58,12 +58,18 @@ export function rendering(renderer,scene,camera,mobile,mode='auto',lights) {
   const composer=new EffectComposer(renderer,target)
   composer.addPass(new RenderPass(scene,camera))
   const bloom=new UnrealBloomPass(new T.Vector2(target.width,target.height),.39,.54,.92)
+  // At the stock cutoff the last tap still has over half the centre weight.
+  // Taper each kernel before its edge to keep distant lamp glows round.
+  for(const material of bloom.separableBlurMaterials) {
+    const weights=material.uniforms.gaussianCoefficients.value
+    for(let i=0;i<weights.length;i++)weights[i]=Math.exp(-2.8*(i/(weights.length-1))**2)
+  }
   for(const rt of [bloom.renderTargetBright,...bloom.renderTargetsHorizontal,...bloom.renderTargetsVertical]) {
     rt.depthBuffer=false
     rt.texture.type=target.texture.type
   }
   composer.addPass(bloom)
-  const output=new NightOutput(camera,lights,target.texture.type)
+  const output=new NightOutput(camera,lights,target.texture.type,motion,mobile)
   composer.addPass(output)
 
   const debug=new URLSearchParams(window.location.search).get('debug')==='1'
@@ -114,7 +120,8 @@ export function rendering(renderer,scene,camera,mobile,mode='auto',lights) {
     composer.setSize(width,height)
     bloom.enabled=quality.level>=2
     // Reduce only the glow pyramid. Scene colour and output stay full resolution.
-    if(mobile)bloom.setSize(width*dpr*.5,height*dpr*.5)
+    const scale=mobile ? .5 : .7
+    bloom.setSize(width*dpr*scale,height*dpr*scale)
     resetTiming()
     report()
   }

@@ -39,8 +39,8 @@ async function start() {
   scene.add(car)
   const headlights=new Headlights(car)
   const roadside=new Roadside(scene,track,assets,headlights.beams,world)
-  const interior=new CarInterior(car,assets.bmw,anisotropy,roadside.lighting)
   const weather=new Weather(scene,mobile,headlights.beams,roadside.lighting)
+  const interior=new CarInterior(car,assets.bmw,anisotropy,roadside.lighting,weather.trail.material.uniforms.powder)
   const hud=new Hud(track)
   const state={lights:1,wipers:false,audio}
   hud.switches(state)
@@ -49,6 +49,7 @@ async function start() {
     switch(action) {
       case 'reset':
         vehicle.reset()
+        weather.hasHistory=false
         hud.toast('Автомобиль на трассе')
         break
       case 'light':
@@ -69,7 +70,7 @@ async function start() {
   const override=new URLSearchParams(window.location.search).get('quality')
   if(['auto','ultra','fps'].includes(override))input.config.quality=override
   const render=rendering(renderer,scene,camera,mobile,input.config.quality,
-    {...headlights.beams,...roadside.lighting})
+    {...headlights.beams,...roadside.lighting},weather.motion)
   const configure=()=>render.configure(input.config.quality,input.config.fps==='on')
   configure()
   input.form.addEventListener('submit',configure)

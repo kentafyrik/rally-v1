@@ -29,8 +29,10 @@ function frost(material) {
       diffuseColor.rgb = mix(diffuseColor.rgb*vec3(.52,.71,.66),vec3(.58,.67,.78),snow*.78);
     `).replace('#include <lights_fragment_end>',`
       #include <lights_fragment_end>
-      reflectedLight.directDiffuse *= .75+.33*snow;
-      reflectedLight.directSpecular *= .28;
+      reflectedLight.directDiffuse *= .82+.15*snow;
+      // Frost diffuses the beam even at point-blank range.
+      reflectedLight.directDiffuse /= 1.+1.6*max3(reflectedLight.directDiffuse);
+      reflectedLight.directSpecular *= .16;
     `)
   }
 }

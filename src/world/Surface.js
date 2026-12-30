@@ -20,7 +20,7 @@ export function snowMaterial(assets,width,length) {
   const material = new T.MeshStandardMaterial({map:snow.color,normalMap:snow.normal,vertexColors:true})
   // Restore metric derivatives for Three's tangent frame. Fit whole tiles per lap.
   snow.normal.repeat.x=width
-  material.normalScale.set(.85,.85)
+  material.normalScale.set(.43,.43)
   const period=metres=>(length/Math.round(length/metres)).toFixed(8)
   const noise=rutNoise(snow.color.anisotropy)
   material.onBeforeCompile = shader=>{
@@ -51,7 +51,7 @@ export function snowMaterial(assets,width,length) {
       // Wind redistributes powder in long patches along the road. Sample
       // the same periodic field on a second scale so the lap seam stays closed.
       float powder = texture2D(edgeNoise,vec2(m.x*.09,m.y/${period(48)})).r-.5;
-      albedo *= 1.+.42*powder;
+      albedo *= 1.+.32*powder;
       float aa = min(.18,.5*fwidth(x));
       float wheel = abs(offset)+drift*.19+grain*.08+powder*.14;
       float rut = 1.-smoothstep(.045-aa,.31+aa,wheel);
@@ -91,8 +91,8 @@ export function snowMaterial(assets,width,length) {
       if(detail>0.) {
         const float tile = ${period(.85)};
         vec2 grains = textureGrad(normalMap,m/tile,dx/tile,dy/tile).xy-.5;
-        surface.xy += grains*.24*detail;
-        albedo *= 1.+grains.x*.65*detail;
+        surface.xy += grains*.18*detail;
+        albedo *= 1.+grains.x*.42*detail;
       }
 
       float apex = smoothstep(.31,.8,abs(curve)) *
@@ -111,25 +111,25 @@ export function snowMaterial(assets,width,length) {
       if(shoulder>0.) {
         const float tile = ${period(2.6)};
         surface = mix(surface,textureGrad(banknormal,m/tile,dx/tile,dy/tile),shoulder);
-        albedo = mix(albedo,textureGrad(bankcolor,m/tile,dx/tile,dy/tile).rgb*(1.52+powder),shoulder);
+        albedo = mix(albedo,textureGrad(bankcolor,m/tile,dx/tile,dy/tile).rgb*(1.62+.74*powder),shoulder);
       }
       diffuseColor.rgb *= albedo;
     `).replace('#include <roughnessmap_fragment>','float roughnessFactor = surface.a;')
       .replace('#include <normal_fragment_maps>',`
         vec3 bump = surface.xyz*2.-1.;
         // Reduce grazing highlights when a pixel spans several tread blocks.
-        bump.xy *= normalScale*(1.-.45*smoothstep(.5,2.,footprint));
+        bump.xy *= normalScale*(1.-.24*shoulder)*(1.-.48*smoothstep(.5,2.,footprint));
         normal = normalize(tbn*bump);
       `).replace('#include <lights_fragment_end>',`
         #include <lights_fragment_end>
         // Compress diffuse glare on the near snow before bloom. Let narrow
         // specular glints through but limit outliers from grazing ice normals.
         float nearField = smoothstep(2.,10.,vViewPosition.z);
-        reflectedLight.directDiffuse *= mix(.075,1.,nearField);
-        reflectedLight.directDiffuse /= 1.+max3(reflectedLight.directDiffuse)*mix(1.58,.98,nearField);
+        reflectedLight.directDiffuse *= mix(.114,1.,nearField);
+        reflectedLight.directDiffuse /= 1.+max3(reflectedLight.directDiffuse)*mix(1.55,1.12,nearField);
         float grazing = 1.-saturate(dot(normal,geometryViewDir));
         reflectedLight.directSpecular *= 1.+1.8*rut*grazing*grazing;
-        reflectedLight.directSpecular /= 1.+max3(reflectedLight.directSpecular)*mix(1.1,.50,nearField);
+        reflectedLight.directSpecular /= 1.+max3(reflectedLight.directSpecular)*mix(1.4,.83,nearField);
       `)
   }
   return material
