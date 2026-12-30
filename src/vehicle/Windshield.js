@@ -8,14 +8,14 @@ const px=640
 const cycle=3.8, sweep=1.32, park=.018
 
 export class Windshield {
-  constructor(parent) {
+  constructor(parent,anisotropy) {
     const frame=group(parent,0,.324,-.791)
     frame.rotation.x=1.04
     const canvas=document.createElement('canvas')
     canvas.width=Math.round(width*px)
     canvas.height=Math.round(height*px)
     this.ctx=canvas.getContext('2d')
-    this.map=filtered(new T.CanvasTexture(canvas))
+    this.map=filtered(new T.CanvasTexture(canvas),anisotropy)
     this.map.colorSpace=T.SRGBColorSpace
     const glass=part(frame,new T.PlaneGeometry(width,height),
       new T.MeshBasicMaterial({map:this.map,transparent:true,depthWrite:false,toneMapped:false}),0,height/2,0)

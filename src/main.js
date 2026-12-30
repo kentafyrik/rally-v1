@@ -39,7 +39,7 @@ async function start() {
   const vehicle=new VehiclePhysics(world,track)
   const car=new T.Group()
   scene.add(car)
-  const interior=new CarInterior(car,assets.bmw)
+  const interior=new CarInterior(car,assets.bmw,anisotropy)
   const headlights=new Headlights(car)
   const roadside=new Roadside(scene,track,assets,headlights.beams,world)
   const hud=new Hud(track)

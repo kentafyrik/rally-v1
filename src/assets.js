@@ -11,7 +11,7 @@ export async function loadAssets(profile,anisotropy) {
   const result = {}
   async function texture(file,srgb,repeat) {
     const map = filtered(await textures.loadAsync(file),anisotropy)
-    if (srgb) map.colorSpace=T.SRGBColorSpace
+    map.colorSpace=srgb ? T.SRGBColorSpace : T.NoColorSpace
     if (repeat) map.wrapS=map.wrapT=T.RepeatWrapping
     else map.flipY=false // glTF UVs on the lamp
     return map
@@ -19,8 +19,9 @@ export async function loadAssets(profile,anisotropy) {
   const surfaces = ['Snow010A','aerial_beach_03','Ice003','Ground103','snow_02']
   const maps = ['Flashlight_BaseColor','Flashlight_Normal','Flashlight_Metallic','Flashlight_Roughness',
     'Glass_BaseColor','Glass_Emissive','Glass_Metallic','Glass_Roughness']
+  const modelNames=['bmw','fir','signs','lantern']
   await Promise.all([
-    ...['bmw','fir','signs','lantern'].map(async name=>{
+    ...modelNames.map(async name=>{
       result[name]=(await models.loadAsync(name+'.glb')).scene
     }),
     ...surfaces.map(async name=>{
@@ -32,12 +33,17 @@ export async function loadAssets(profile,anisotropy) {
     })
   ])
   const seen=new Set()
-  for(const model of [result.bmw,result.signs])model.traverse(node=>{
+  for(const name of modelNames)result[name].traverse(node=>{
     if(!node.isMesh)return
-    for(const value of Object.values(node.material)) {
-      if(!value?.isTexture || seen.has(value))continue
-      seen.add(value)
-      filtered(value,anisotropy)
+    const materials=Array.isArray(node.material) ? node.material : [node.material]
+    for(const material of materials) {
+      for(const [slot,map] of Object.entries(material)) {
+        if(!map?.isTexture || seen.has(map))continue
+        seen.add(map)
+        if(slot==='map' || slot==='emissiveMap')map.colorSpace=T.SRGBColorSpace
+        if(['normalMap','roughnessMap','metalnessMap','aoMap'].includes(slot))map.colorSpace=T.NoColorSpace
+        filtered(map,anisotropy)
+      }
     }
   })
   return result

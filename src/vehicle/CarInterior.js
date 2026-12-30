@@ -4,7 +4,7 @@ import { group } from './model.js'
 
 // The release uses +Z for the nose, with the floor origin below the physics body.
 export class CarInterior {
-  constructor(parent,bmw) {
+  constructor(parent,bmw,anisotropy) {
     bmw.renderOrder=-1 // Occlude the expensive road and forest before lighting them.
     bmw.rotation.y=Math.PI
     bmw.position.set(0,-.54,.065)
@@ -12,7 +12,7 @@ export class CarInterior {
     const light=new T.PointLight(0xccdaff,.79,1.19,1.5)
     light.position.set(-.23,.54,.17)
     parent.add(light)
-    this.glass=new Windshield(parent)
+    this.glass=new Windshield(parent,anisotropy)
     // Tilt the steering axis to match the plane of the rim before spinning it.
     const column=group(bmw,.381,.8264,.292)
     column.rotation.x=.296

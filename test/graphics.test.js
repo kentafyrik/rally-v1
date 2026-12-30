@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { rendering } from '../src/Rendering.js'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { VehiclePhysics,fixedStep } from '../src/vehicle/VehiclePhysics.js'
 import { CockpitCamera } from '../src/vehicle/CockpitCamera.js'
@@ -13,6 +15,37 @@ test('mobile assets are selected by user agent',()=>{
     assert.equal(graphicsProfile('Mozilla/5.0 ('+device+')'),'mobile')
   }
   assert.equal(graphicsProfile('Mozilla/5.0 (X11; Linux x86_64)'),'desktop')
+})
+
+test('mobile scene buffers keep the canvas resolution at low FPS and after rotation',t=>{
+  globalThis.window=Object.assign(new EventTarget(),{
+    innerWidth:844,innerHeight:390,devicePixelRatio:3,location:{search:''}
+  })
+  t.after(()=>{delete globalThis.window})
+  let composer
+  t.mock.method(EffectComposer.prototype,'render',function(){composer=this})
+  const renderer={
+    getContext:()=>({}),extensions:{has:()=>true},
+    ratio:1,
+    getPixelRatio(){return this.ratio},
+    setPixelRatio(value){this.ratio=value},
+    setSize(w,h){this.size=[w*this.ratio,h*this.ratio]}
+  }
+  const render=rendering(renderer,new T.Scene(),new CockpitCamera(),true)
+  function check(width,height) {
+    render(1/30)
+    assert.deepEqual(renderer.size,[width,height])
+    for(const target of [composer.readBuffer,composer.writeBuffer]) {
+      assert.deepEqual([target.width,target.height],renderer.size)
+      assert.equal(target.texture.type,T.HalfFloatType)
+    }
+  }
+  check(1688,780)
+  for(let i=0;i<150;i++)render(1/30)
+  check(1688,780)
+  Object.assign(window,{innerWidth:390,innerHeight:844})
+  window.dispatchEvent(new Event('resize'))
+  check(780,1688)
 })
 
 test('reflectors receive world-space headlight directions and turn off with headlights',()=>{
