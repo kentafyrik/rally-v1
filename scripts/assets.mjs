@@ -46,16 +46,7 @@ for (const [profile,size] of [['mobile',1024],['desktop',2048]]) {
   await model(carPath,dir+'bmw.glb',size,cockpit)
   await model(firPath,dir+'fir.glb',size,firs)
   await model(raw+'european_road_signs.glb',dir+'signs.glb',size,signs)
-  await model(raw+'city_lantern_fbx.glb',dir+'lantern.glb',size,()=>true)
-  for (const file of files.filter(f=>/^(Flashlight|Glass)_.*\.png$/i.test(f))) {
-    const input = sharp(raw+file)
-    const {width} = await input.metadata()
-    if (width<=size) writeFileSync(dir+file,readFileSync(raw+file))
-    else await input.resize(size).toFile(dir+file)
-  }
-  for (const name of ['Snow010A','aerial_beach_03','Ice003','Ground103','snow_02']) {
-    await surface(name,dir,size)
-  }
+  await surface('Ice003',dir,size)
   outputs.push(...readdirSync(dir).map(f=>dir+f))
 }
 writeFileSync(stamp,JSON.stringify({version,outputs}))

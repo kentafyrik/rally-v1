@@ -487,3 +487,31 @@ test('mirror lighting follows the lamp pool and snow clears after the tyres rega
   assert.ok(u.plume.value<.02)
   mirrors.dispose()
 })
+
+test('navigator finds the next corner across the finish line',async()=>{
+  const { paceNotes }=await import('../src/vehicle/RallyCabin.js')
+  const bends=[0,.2,.35,0,0,-.3,0,0]
+  const track={count:bends.length,step:2,at:i=>({bend:bends[(i+8)%8]})}
+  const notes=paceNotes(track)
+  assert.deepEqual(notes[7],{dir:1,distance:4})
+  assert.deepEqual(notes[1],{dir:1,distance:0})
+  assert.deepEqual(notes[2],{dir:-1,distance:6})
+})
+
+test('windblown powder stays on the same road sections as the car advances',async()=>{
+  const { SnowTrail }=await import('../src/world/SnowTrail.js')
+  const trail=new SnowTrail(true,{},{})
+  const track={at:i=>({i,p:{x:0,y:2,z:i},right:{x:1,z:0}})}
+  const car=new T.Group(),vehicle={wheels:[],track,index:42}
+  const wind=new T.Vector3(0,3,1)
+  trail.update(1/60,car,vehicle,wind)
+  const {centre,shape}=trail.geometry.attributes
+  const previous=centre.getX(7)
+  vehicle.index+=3
+  trail.update(1/60,car,vehicle,wind)
+  assert.equal(trail.geometry.instanceCount,24)
+  assert.equal(centre.getZ(6),45)
+  assert.ok(Math.abs(centre.getX(6)-previous)<.1)
+  assert.ok(centre.getY(6)>2 && centre.getY(6)<2.4)
+  for(let i=0;i<24;i++)assert.ok(shape.getY(i)>=0 && shape.getY(i)<.21)
+})

@@ -4,19 +4,18 @@ import { NodeIO } from '@gltf-transform/core'
 import sharp from 'sharp'
 
 const io=new NodeIO()
-const files=readdirSync('dist',{recursive:true})
+const output=process.argv[2]||'dist'
+const files=readdirSync(output,{recursive:true})
 assert.ok(!files.some(f=>/raw_assets|\.exr$|_gameready\.glb$|_street\.glb$/i.test(f)))
 for (const [profile,limit,lods,budget] of [['mobile',1024,[1,2],55000],['desktop',2048,[0,1,2],55000]]) {
-  const dir='dist/assets/'+profile+'/'
-  for(const layer of ['Snow010A','aerial_beach_03','Ice003','Ground103','snow_02']) {
-    for(const suffix of ['.jpg','_nor.png'])assert.ok(files.includes('assets/'+profile+'/'+layer+suffix))
-  }
+  const dir=output+'/assets/'+profile+'/'
+  assert.ok(files.includes('assets/'+profile+'/Ice003_nor.png'))
   for(const file of readdirSync(dir).filter(f=>/\.(png|jpg)$/i.test(f))) {
     const {width,height,channels}=await sharp(dir+file).metadata()
     assert.ok(Math.max(width,height)<=limit,file)
     if(file.endsWith('_nor.png')) assert.equal(channels,4,file)
   }
-  for(const model of ['bmw','fir','lantern','signs']) {
+  for(const model of ['bmw','fir','signs']) {
     const root=(await io.read(dir+model+'.glb')).getRoot()
     const nodes=root.listNodes().map(n=>n.getName())
     const resolution=Math.max(0,...root.listTextures().flatMap(t=>t.getSize()))
@@ -42,6 +41,22 @@ for (const [profile,limit,lods,budget] of [['mobile',1024,[1,2],55000],['desktop
       }
     }
     if(model==='signs')assert.deepEqual(nodes.sort(),['Chevron','Marker'])
-    if(model==='lantern')assert.ok(nodes.some(n=>n.startsWith('Glass')))
   }
 }
+
+const winter=output+'/winter/'
+for(const file of ['road/ruts.png','road/packed.png','road/banks.png','road/powder.png','crowns.png','dash.webp','leather.webp']) {
+  const {width,height,channels}=await sharp(winter+file).metadata()
+  assert.ok(Math.max(width,height)<=1024,file)
+  if(file.endsWith('.png'))assert.equal(channels,4,file)
+}
+for(const model of ['driver','wheel','lantern','thicket']) {
+  const root=(await io.read(winter+model+'.glb')).getRoot()
+  const meshes=root.listNodes().filter(n=>n.getMesh())
+  assert.ok(meshes.length,model)
+  assert.ok(root.listTextures().every(t=>Math.max(...t.getSize())<=1024),model)
+  if(model==='driver')assert.ok(meshes.some(n=>n.getSkin()?.listJoints().length>=30))
+  if(model==='lantern')assert.ok(meshes.some(n=>n.getName()==='Glass_Bulb'))
+  if(model==='thicket')assert.equal(meshes.length,3)
+}
+console.log('Winter materials and models verified')

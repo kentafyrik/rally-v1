@@ -50,7 +50,7 @@ export function paceNotes(track) {
 export class RallyCabin {
   constructor(parent,shade) {
     const bars=[]
-    const tube=(a,b,r=.022)=>{
+    const tube=(a,b,r=.019)=>{
       const start=new T.Vector3(...a),end=new T.Vector3(...b)
       const axis=end.clone().sub(start)
       const center=start.clone().lerp(end,.5)
@@ -59,13 +59,13 @@ export class RallyCabin {
         .applyQuaternion(rotation).translate(...center.toArray()))
     }
     for(const s of [-1,1]) {
-      const foot=[s*.676,.358,-.495],top=[s*.578,.696,-.142]
-      tube([s*.68,-.22,-.495],foot)
+      const foot=[s*.636,.358,-.47],top=[s*.556,.721,-.125]
+      tube([s*.65,-.22,-.47],foot)
       tube(foot,top)
       tube(top,[s*.594,.716,.52])
       tube([s*.678,.075,-.48],[s*.69,.284,.62])
     }
-    tube([-.578,.696,-.142],[.578,.696,-.142])
+    tube([-.556,.721,-.125],[.556,.721,-.125])
     const cage=new T.MeshStandardMaterial({color:0xffba19,metalness:.16,roughness:.4,emissive:0x171000})
     cage.onBeforeCompile=shade
     part(parent,mergeGeometries(bars),cage)

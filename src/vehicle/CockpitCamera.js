@@ -53,7 +53,7 @@ export class CockpitCamera extends T.PerspectiveCamera {
     this.position.x-=sway*.008
     this.position.y+=heave
     this.position.z+=surge*.0048
-    this.rotation.set(-.17+surge*.004,-look,degToRad(.66)*sway,'YXZ')
+    this.rotation.set(-.117+surge*.004,-look,degToRad(.66)*sway,'YXZ')
 
     const widen=this.speedFov(3*smoothstep(speed,6,34),dt)
     if(Math.abs(widen-this.widen)>.005) {

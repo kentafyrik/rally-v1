@@ -97,7 +97,7 @@ h2{font:italic 800 22px 'Exo 2';margin:0}
 #close{width:36px;height:36px;font-size:25px}
 label{margin:10px 0}
 p{font-size:13px;color:#a6b7cd;line-height:1.45}
-output{color:var(--amber)}
+output,dialog a{color:var(--amber)}
 select{background:#212f40;color:white;border:1px solid #435267;border-radius:6px;padding:8px;max-width:58%;min-width:0}
 input{accent-color:var(--amber);width:44%}
 #bindings{display:grid;grid-template-columns:minmax(65px,1fr) 1.4fr;align-items:center;gap:6px}

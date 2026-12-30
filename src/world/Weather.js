@@ -57,18 +57,19 @@ function snowfall(scene,mobile,beams,lighting,motion) {
       layers.push(near,far,size*(.64+.72*random()),alpha*(.55+.45*random()))
     }
   }
-  layer(mobile?2550:5800,14,62,.088,.23) // dust
-  layer(mobile?1250:2800,2.8,23,.056,.26) // falling snow
-  layer(mobile?64:108,1.05,5.8,.074,.118) // defocused foreground
+  layer(mobile?2550:5800,10,58,.073,.23) // dust
+  layer(mobile?1480:2900,1.9,21,.039,.28) // falling snow
+  layer(mobile?64:108,1.1,5.8,.061,.108) // defocused foreground
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
-  const uniforms={...beams,...lighting,...motion,elapsed:{value:0},pixels:{value:1}}
+  const uniforms={...beams,...lighting,...motion,elapsed:{value:0},pixels:{value:1},gust:{value:new T.Vector3()}}
   const snow=new T.Points(geo,new T.ShaderMaterial({
     transparent:true,depthTest:true,depthWrite:false,uniforms,
     vertexShader:`
       attribute vec4 band;
       uniform float elapsed, pixels, frameTime;
+      uniform vec3 gust;
       uniform mat4 lastView;
       varying vec3 streak;
       uniform vec3 origin[2], aim[2];
@@ -81,7 +82,10 @@ function snowfall(scene,mobile,beams,lighting,motion) {
         vec3 forward=-vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
         vec3 center=cameraPosition+forward*range*.36;
         vec3 wind=vec3(1.5+position.y*1.8,-1.1-position.z*1.5,1.+position.x);
-        vec3 local=fract(position+(wind*elapsed-center)/volume+.5)-.5;
+        // Integrated wind keeps existing flakes continuous through a squall.
+        vec3 advection=wind*elapsed+vec3(gust.x,0.,0.);
+        wind.x+=gust.y;
+        vec3 local=fract(position+(advection-center)/volume+.5)-.5;
         vec3 world=center+volume*local;
         vec4 p=viewMatrix*vec4(world,1.);
         float depth=-p.z;
@@ -106,7 +110,7 @@ function snowfall(scene,mobile,beams,lighting,motion) {
           float pool=1.-smoothstep(4.,190.,dot(d,d));
           light+=1.5*lampColor[i]*pool*(1.-smoothstep(0.,3.,d.y));
         }
-        flake=vec4(light,band.w*fade*(1.+beam*.42));
+        flake=vec4(light,band.w*fade*(.85+gust.z*.53)*(1.+beam*.42));
         gl_Position=projectionMatrix*p;
         float width=clamp(pixels*band.z/depth,2.,max(2.,pixels*.031));
         // Reproject the same flake, including wind and head rotation. A fixed
@@ -166,7 +170,14 @@ export class Weather {
 
   update(dt,car,vehicle,camera) {
     camera.getWorldPosition(this.sky.position)
-    this.snow.elapsed.value+=dt
+    const time=this.snow.elapsed.value+=dt
+    const squall=T.MathUtils.smoothstep(.68*Math.sin(time*.81)+.32*Math.sin(time*1.73),-.28,.84)
+    const air=this.snow.gust?.value
+    if(air) {
+      air.y=squall*4.8-1
+      air.x+=air.y*dt
+      air.z=squall
+    }
     // Suppress camera streaks across a reset or a respawn.
     const continuous=this.hasHistory && dt>0 && this.sky.position.distanceToSquared(this.previousEye)<64
     this.hasHistory=true
@@ -174,6 +185,6 @@ export class Weather {
     this.motion.lastView.value.copy(continuous?this.previousView:camera.matrixWorldInverse)
     this.previousEye.copy(this.sky.position)
     this.previousView.copy(camera.matrixWorldInverse)
-    this.trail.update(dt,car,vehicle)
+    this.trail.update(dt,car,vehicle,air)
   }
 }

@@ -1,0 +1,69 @@
+Polar Rally · Северный перевал
+Авторы и лицензии / Asset credits
+
+Модели и сканы / Models and scans
+Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+
+Human Arms — Batin1234tr (https://sketchfab.com/Batin1234tr)
+https://sketchfab.com/3d-models/human-arms-d829cff542df4c06b9993f060f41b467
+Cropped and posed the rig, animated the grip and added sleeves.
+
+long frozen street - PBR — SPLEEN VISION (https://sketchfab.com/spleen.vision)
+https://sketchfab.com/3d-models/long-frozen-street-pbr-df39b1d55b0a4cf0b24d38b529c04575
+Projected ice and snow detail into the road materials.
+
+Low Poly Winter Tree Pack — 99.Miles (https://sketchfab.com/99.Miles)
+https://sketchfab.com/3d-models/low-poly-winter-tree-pack-824b124215fe4e459b895c9a5ff6f5a5
+Selected shrubs, reduced texture atlas and instanced meshes.
+
+Snow pile on path edge — canadianhaggis (https://sketchfab.com/canadianhaggis)
+https://sketchfab.com/3d-models/snow-pile-on-path-edge-4acb67be75a743e08ac71b2a5ef1b617
+Extracted snowbank detail for the roadside material.
+
+Snow_road_01 — beatbear (https://sketchfab.com/beatbear)
+https://sketchfab.com/3d-models/snow-road-01-b195fc600e614f3ea05a59bccf18189c
+Projected wheel tracks and packed snow into a tileable road material.
+
+snow_road_03 — beatbear (https://sketchfab.com/beatbear)
+https://sketchfab.com/3d-models/snow-road-03-368e347b573d47aaa5154d831005be89
+Sampled and blended scanned snow detail into the road materials.
+
+Steering Wheel (Racing) — Cakeservant (https://sketchfab.com/Cakeservant)
+https://sketchfab.com/3d-models/steering-wheel-racing-56fb4b31c3c546feaa328b1edc300a2c
+Resized textures, aligned the hub and animated the wheel.
+
+Street light — thundermind (https://sketchfab.com/thundermind)
+https://sketchfab.com/3d-models/street-light-aa9ee1dba1324584a063a2da00fb71d9
+Flattened, aligned and rescaled the pole. Separated the glass and relit the bulb.
+
+BMW 3-Series e36 [Street] — Black Snow (https://sketchfab.com/BlackSnow02)
+https://sketchfab.com/3d-models/bmw-3-series-e36-street-13d0a12ecda04317b96ce1e618300412
+Simplified cockpit and bonnet, reworked trim, instruments and lighting.
+
+Realistic fir trees pack (LODS, gameready) — LOLIPOP (https://sketchfab.com/lolipop_1707)
+https://sketchfab.com/3d-models/realistic-fir-trees-pack-lods-gameready-f58e8b6d733e4b0586e5b7db847b89e7
+Selected levels of detail, reduced textures and instanced trees.
+
+European Road Signs — Satik64 (https://sketchfab.com/Satik64)
+https://sketchfab.com/3d-models/european-road-signs-25ebbe36a9274344bd779a55d97bfca3
+Selected and resized markers and chevrons, added reflective shading.
+
+Материалы и растительность / Materials and foliage
+CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Poly Haven · https://polyhaven.com/license
+Snow Floor — eye-candy.xyz · https://polyhaven.com/a/snow_floor
+Snow 05 — Rob Tuytel · https://polyhaven.com/a/snow_05
+Fir Tree 01 — Rob Tuytel and Rico Cilliers · https://polyhaven.com/a/fir_tree_01
+Snow maps were blended with scans. Fir branches were rendered to a foliage atlas.
+
+ambientCG · https://docs.ambientcg.com/license/
+Snow005 · https://ambientcg.com/a/Snow005
+Ice003 · https://ambientcg.com/a/Ice003
+Plastic012A · https://ambientcg.com/a/Plastic012A
+Leather031 · https://ambientcg.com/a/Leather031
+Materials were tiled, resized and packed into surface and cabin texture maps.
+
+The asset licenses do not grant trademark rights or imply endorsement.

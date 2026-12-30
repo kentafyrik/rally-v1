@@ -25,7 +25,7 @@ export class SnowTrail extends T.Mesh {
     geometry.index=plane.index
     geometry.setAttribute('position',plane.attributes.position)
     for(const name of ['centre','shape']) {
-      const attr=new T.InstancedBufferAttribute(new Float32Array(3*(clouds+chunks)),3)
+      const attr=new T.InstancedBufferAttribute(new Float32Array(3*(clouds+chunks+24)),3)
       geometry.setAttribute(name,attr.setUsage(T.DynamicDrawUsage))
     }
     geometry.instanceCount=0
@@ -42,10 +42,11 @@ export class SnowTrail extends T.Mesh {
         void main(){
           vec4 p=viewMatrix*vec4(centre,1.);
           isChunk=step(shape.x,0.);
-          float angle=shape.z;
+          bool ground=shape.z<0.;
+          float angle=abs(shape.z);
           vec2 r=vec2(cos(angle),sin(angle));
           coord=mat2(r,vec2(-r.y,r.x))*position.xy*2.;
-          p.xy+=position.xy*abs(shape.x)*vec2(1.32,1.);
+          p.xy+=position.xy*abs(shape.x)*(ground?vec2(1.7,.12):vec2(1.32,1.));
           gl_Position=projectionMatrix*p;
           vec3 color=vec3(.10,.15,.23);
           for(int i=0;i<5;i++){
@@ -88,7 +89,7 @@ export class SnowTrail extends T.Mesh {
     }))
   }
 
-  update(dt,car,vehicle) {
+  update(dt,car,vehicle,air) {
     const random=this.random
     const forward=this.forward.set(0,0,-1).applyQuaternion(car.quaternion)
     const right=this.right.set(1,0,0).applyQuaternion(car.quaternion)
@@ -135,13 +136,27 @@ export class SnowTrail extends T.Mesh {
         else {
           // Turbulent powder slows and drifts with the same wind as the snowfall.
           f.v.multiplyScalar(drag)
-          f.v.x+=2.3*(1-drag)
+          f.v.x+=(2.3+(air?.y??0))*(1-drag)
           f.v.z+=1.45*(1-drag)
           f.angle+=dt*.26
         }
         const size=k?f.size:f.size*(1.-.92*f.life*f.life)
         centre.setXYZ(used,f.p.x,f.p.y,f.p.z)
         shape.setXYZ(used++,size,f.opacity*f.life*f.life,f.angle)
+      }
+    }
+    // Low drifting powder shares the existing instanced cloud pass.
+    // World-anchored strips follow the road grade through corners.
+    if(air && vehicle.track) {
+      this.sweep=(this.sweep??0)+dt*(2.3+air.y)
+      const track=vehicle.track
+      for(let i=-6;i<18;i++) {
+        const row=track.at(3*(Math.floor(vehicle.index/3)+i))
+        const phase=T.MathUtils.euclideanModulo(this.sweep*.058+row.i*.3741,1)
+        const cross=(phase-.5)*14
+        const alpha=(.024+.18*air.z)*Math.sin(phase*Math.PI)**2
+        centre.setXYZ(used,row.p.x+row.right.x*cross,row.p.y+.22,row.p.z+row.right.z*cross)
+        shape.setXYZ(used++,3.6+.98*Math.sin(row.i),alpha,-.32-.27*phase)
       }
     }
     this.geometry.instanceCount=used

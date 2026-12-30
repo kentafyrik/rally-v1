@@ -10,7 +10,7 @@ import { box,group } from './model.js'
 // without rendering five shadow maps or dimming the local dash light.
 const cabinLights=T.ShaderChunk.lights_fragment_begin.replace(
   'getSpotLightInfo( spotLight, geometryPosition, directLight );',
-  '$&\n directLight.color *= .055;')
+  '$&\n directLight.color *= .031;')
 function cabinShade(shader) {
   shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_begin>',cabinLights)
 }
@@ -85,8 +85,8 @@ export class CarInterior {
     const {lampPosition,lampColor}=this.lighting
     const distance=this.fill.parent.position.distanceTo(lampPosition.value[0])
     const bounce=1-T.MathUtils.smoothstep(distance,7,22)
-    this.fill.color.copy(this.baseFill).lerp(lampColor.value[0],bounce*.82)
-    this.fill.intensity=(lights ? .125 : .08)+.32*bounce
+    this.fill.color.copy(this.baseFill).lerp(lampColor.value[0],bounce*.64)
+    this.fill.intensity=(lights ? .125 : .08)+.19*bounce
     this.cockpit.update(vehicle,dt)
     this.mirrors.update(vehicle,dt)
     this.glass.update(dt,wipers,vehicle,lights)

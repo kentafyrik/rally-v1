@@ -2,13 +2,14 @@
 // Assets remain in source coordinates, in metres. Only the resulting tiled
 // material maps & compact shoulder profiles are needed by the browser.
 import { NodeIO,Logger } from '@gltf-transform/core'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import sharp from 'sharp'
 
 
 const root=process.argv[2]
 const target='public/winter/road'
+mkdirSync(target,{recursive:true})
 const file=name=>join(root,name)
 const clamp=x=>Math.max(0,Math.min(1,x))
 const mix=(a,b,t)=>a+(b-a)*t
