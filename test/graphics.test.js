@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
-import { rendering } from '../src/Rendering.js'
+import { Quality, rendering } from '../src/Rendering.js'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { VehiclePhysics,fixedStep } from '../src/vehicle/VehiclePhysics.js'
 import { CockpitCamera } from '../src/vehicle/CockpitCamera.js'
@@ -25,7 +25,8 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
   let composer
   t.mock.method(EffectComposer.prototype,'render',function(){composer=this})
   const renderer={
-    getContext:()=>({}),extensions:{has:()=>true},
+    getContext:()=>({getInternalformatParameter:()=>new Int32Array([8,4,2])}),
+    extensions:{has:()=>true},
     ratio:1,
     getPixelRatio(){return this.ratio},
     setPixelRatio(value){this.ratio=value},
@@ -41,11 +42,70 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
     }
   }
   check(1688,780)
+  assert.equal(composer.readBuffer.samples,4)
+  assert.equal(composer.passes[1].enabled,true)
   for(let i=0;i<150;i++)render(1/30)
   check(1688,780)
+  assert.equal(composer.passes[1].enabled,false)
+  for(let i=0;i<120;i++)render(1/30)
+  assert.equal(composer.readBuffer.samples,0)
+  render.configure('ultra',false)
+  check(2532,1170)
+  assert.equal(composer.readBuffer.samples,4)
+  for(let i=0;i<180;i++)render(1/15)
+  check(2532,1170)
+  render.configure('auto',false)
   Object.assign(window,{innerWidth:390,innerHeight:844})
   window.dispatchEvent(new Event('resize'))
   check(780,1688)
+})
+
+test('auto ignores short dips and waits before restoring quality',()=>{
+  const auto=new Quality(true,'auto')
+  const seconds=(n,fps)=>{for(let i=0;i<n;i++)auto.measure(fps,3)}
+  seconds(2,22)
+  seconds(1,60)
+  assert.equal(auto.level,2)
+  seconds(3,46)
+  assert.equal(auto.level,1)
+  seconds(29,59)
+  assert.equal(auto.level,1)
+  seconds(1,59)
+  assert.equal(auto.level,2)
+  seconds(24,60)
+  assert.equal(auto.level,4)
+  auto.select('fps')
+  seconds(60,60)
+  assert.equal(auto.level,0)
+})
+
+test('FPS uses wall time, resets after pause and supports devices without HDR or MSAA',t=>{
+  const meter={}
+  globalThis.document={createElement:()=>meter,body:{append:()=>{}}}
+  globalThis.window=Object.assign(new EventTarget(),{
+    innerWidth:844,innerHeight:336,devicePixelRatio:3,location:{search:'?debug=1'}
+  })
+  t.after(()=>{delete globalThis.window;delete globalThis.document})
+  let buffer
+  t.mock.method(EffectComposer.prototype,'render',function(){buffer=this.readBuffer})
+  const renderer={
+    getContext:()=>({getInternalformatParameter:()=>new Int32Array()}),
+    extensions:{has:()=>false},ratio:1,domElement:{},
+    getPixelRatio(){return this.ratio},
+    setPixelRatio(value){this.ratio=value},
+    setSize(w,h){this.domElement={width:w*this.ratio,height:h*this.ratio}}
+  }
+  const render=rendering(renderer,new T.Scene(),new CockpitCamera(),true,'ultra')
+  render(0)
+  for(let i=0;i<8;i++)render(.125)
+  assert.equal(buffer.samples,0)
+  assert.equal(buffer.texture.type,T.UnsignedByteType)
+  assert.match(meter.textContent,/8 FPS · Ultra · MSAA 0× · mobile/)
+  assert.match(meter.textContent,/2532×1008/)
+  render.resetTiming()
+  render(10)
+  for(let i=0;i<60;i++)render(1/60)
+  assert.match(meter.textContent,/60 FPS/)
 })
 
 test('reflectors receive world-space headlight directions and turn off with headlights',()=>{

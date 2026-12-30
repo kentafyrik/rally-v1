@@ -50,14 +50,14 @@ function batches(scene,source) {
     if(!groups.has(id)) groups.set(id,[])
     groups.get(id).push(mesh)
   })
-  return groups
+  return {groups,foliage:treated}
 }
 
 export class Forest {
   constructor(scene,world,track,mobile,source) {
     this.track=track
     this.mobile=mobile
-    if(source) this.groups=batches(scene,source)
+    if(source)Object.assign(this,batches(scene,source))
     const random=randomSequence(355)
     const form=new T.Object3D()
     this.rows=track.samples.map(({p,right,forward})=>{
@@ -89,12 +89,22 @@ export class Forest {
     this.eye=new T.Vector3()
   }
 
-  update(index,camera) {
+  update(index,camera,levelOfDetail=2,msaa=false) {
+    if(this.msaa!==msaa) {
+      this.msaa=msaa
+      for(const material of this.foliage) {
+        material.alphaToCoverage=msaa
+        material.alphaTest=msaa ? .32 : .45
+        material.needsUpdate=true
+      }
+    }
     const dir=camera.getWorldDirection(this.direction)
     const p=camera.getWorldPosition(this.eye)
     for(const group of this.groups.values()) for(const m of group) m.count=0
     const halfWidth=camera.aspect*Math.tan(T.MathUtils.degToRad(camera.fov/2))
-    const distance=this.mobile?84:111
+    const economy=levelOfDetail===0
+    const distance=economy?68:this.mobile?84:111
+    const closest=levelOfDetail>=4?18:levelOfDetail>=2?12:0
     const range=Math.ceil(distance/this.track.step)
     for(let k=-range;k<=range;k++) {
       for(const {id,matrix,depth} of this.rows[this.track.at(index+k).i]) {
@@ -104,14 +114,15 @@ export class Forest {
         if (d2>distance*distance || ahead < -5) continue
         if (Math.abs(x*dir.z-z*dir.x) > (ahead+6)*halfWidth+5) continue
         if (depth>2 && d2>(this.mobile?28:49)**2 && depth%2) continue
-        if (depth>4 && this.mobile) continue
+        if (economy ? depth>3 : this.mobile && depth>4) continue
         // Reserve costly close geometry for the illuminated first row.
         let level
         if(this.mobile) {
-          level=d2<(depth===0?19:13)**2 ? 1:2
+          level=depth===0 && id<7 && d2<closest*closest ? 0 :
+            d2<(depth===0?23:13)**2 ? 1:2
           if(id<7 && d2>(depth===0?40:26)**2)level=3
         } else {
-          level=d2<28**2 ? 0 : d2<55**2 ? 1:2
+          level=!economy && d2<28**2 ? 0 : d2<55**2 ? 1:2
         }
         for (const mesh of this.groups.get('Fir'+id+'L'+level)) {
           if (mesh.count<mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++,matrix)

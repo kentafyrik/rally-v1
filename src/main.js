@@ -28,8 +28,7 @@ async function start() {
   renderer.toneMappingExposure=1.02
   const scene=new T.Scene()
   const camera=new CockpitCamera()
-  const render=rendering(renderer,scene,camera,mobile)
-  const anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),mobile?4:8)
+  const anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),16)
   const audio=new EngineAudio()
   const [assets]=await Promise.all([loadAssets(profile,anisotropy),RAPIER.init()])
   const world=new RAPIER.World(new V(0,-9.81,0))
@@ -66,12 +65,19 @@ async function start() {
     }
     hud.switches(state)
   })
+  const override=new URLSearchParams(window.location.search).get('quality')
+  if(['auto','ultra','fps'].includes(override))input.config.quality=override
+  const render=rendering(renderer,scene,camera,mobile,input.config.quality)
+  const configure=()=>render.configure(input.config.quality,input.config.fps==='on')
+  configure()
+  input.form.addEventListener('submit',configure)
   // Establish the fixed collider query pipeline before the first suspension cast.
   world.step()
   vehicle.reset(0)
   car.add(camera)
   let previous=performance.now(),accumulator=0
   document.addEventListener('visibilitychange',()=>{
+    render.resetTiming()
     previous=performance.now()
     accumulator=0
     if(document.hidden)audio.context?.suspend()
@@ -79,10 +85,12 @@ async function start() {
   })
 
   function frame(now) {
-    const dt=Math.min(.085,Math.max(0,(now-previous)*.001))
+    const frameTime=Math.max(0,(now-previous)*.001)
+    const dt=Math.min(.085,frameTime)
     previous=now
     const commands=input.poll()
     if(input.paused||document.hidden){
+      render.resetTiming()
       audio.update(vehicle,0,true)
       return
     }
@@ -105,10 +113,10 @@ async function start() {
     interior.update(vehicle,state.wipers,dt,input.config.angle,state.lights)
     weather.update(dt,car,vehicle,state.lights,camera)
     track.update(vehicle.index)
-    forest.update(vehicle.index,camera)
+    forest.update(vehicle.index,camera,render.quality.level,render.samples()>0)
     audio.update(vehicle,interior.glass.velocity,false)
     hud.update(vehicle,car,dt)
-    render(dt)
+    render(frameTime)
   }
   frame(performance.now())
   loading.remove()

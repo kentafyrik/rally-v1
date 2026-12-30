@@ -54,8 +54,15 @@
   </main>
   <dialog id="settings">
     <form id="controls">
-      <div class="title"><h2>Настройки управления</h2><button type="button" id="close" aria-label="Закрыть">×</button></div>
+      <div class="title"><h2>Настройки</h2><button type="button" id="close" aria-label="Закрыть">×</button></div>
       <div class="scroll">
+        <label>Графика<select name="quality">
+          <option value="auto">Авто</option>
+          <option value="ultra">Ultra</option>
+          <option value="fps">Плавность</option>
+        </select></label>
+        <label>Счётчик FPS<select name="fps"><option value="off">Выкл.</option><option value="on">Вкл.</option></select></label>
+        <p>На телефоне «Авто» подстраивает качество под частоту кадров. Ultra даёт максимум деталей. «Плавность» отключает свечение и сглаживание.</p>
         <label>Устройство<select name="pad" id="pad"></select></label>
         <p id="axes">Чтобы подключить геймпад или руль, нажмите на нём кнопку.</p>
         <label>Мёртвая зона <output id="dz"></output><input type="range" name="dead" min="0" max=".35" step=".01"></label>

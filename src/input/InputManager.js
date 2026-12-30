@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id)
 const mappings={KeyR:'reset',KeyK:'wipe',KeyL:'light',KeyM:'sound',Escape:'settings'}
 const defaults={pad:-1,dead:.045,angle:900,steer:'axis:0',gas:'button:7',brake:'button:6',
   hand:'button:0',light:'button:12',wipe:'button:13',reset:'button:9',
-  sound:'',settings:'button:8'}
+  sound:'',settings:'button:8',quality:'auto',fps:'off'}
 const labels={steer:'Руль',gas:'Газ',brake:'Тормоз / назад',hand:'Ручник',light:'Фары',
   wipe:'Дворники',reset:'Сброс',sound:'Звук',settings:'Настройки'}
 const actions=Object.values(mappings)
@@ -226,7 +226,7 @@ export class InputManager {
     for(const p of list)pad.add(new Option(p.id,p.index))
     pad.value=settings.pad
     if(!pad.value)pad.value=-1
-    for(const name of ['dead','angle'])this.form.elements[name].value=settings[name]
+    for(const name of ['dead','angle','quality','fps'])this.form.elements[name].value=settings[name]
     this.form.oninput()
     const container=$('bindings')
     container.replaceChildren()

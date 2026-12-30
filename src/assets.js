@@ -22,7 +22,8 @@ export async function loadAssets(profile,anisotropy) {
   const modelNames=['bmw','fir','signs','lantern']
   await Promise.all([
     ...modelNames.map(async name=>{
-      result[name]=(await models.loadAsync(name+'.glb')).scene
+      const file=name+'.glb'+(profile==='mobile' && (name==='fir'||name==='bmw')?'?v=2':'')
+      result[name]=(await models.loadAsync(file)).scene
     }),
     ...surfaces.map(async name=>{
       const [color,normal]=await Promise.all([texture(name+'.jpg',true,true),texture(name+'_nor.png',false,true)])

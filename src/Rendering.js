@@ -4,14 +4,55 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 
-export function rendering(renderer,scene,camera,mobile) {
+const modes={auto:'Авто',ultra:'Ultra',fps:'Плавность'}
+const caps=[2,2,2,2.5,3]
+
+// Spend spare frame time gradually. Back off faster than we upgrade, and
+// don't repeatedly retry a setting that the device just had trouble running.
+export class Quality {
+  constructor(mobile,mode) {
+    this.mobile=mobile
+    this.select(mode)
+  }
+
+  select(mode) {
+    this.mode=mode
+    this.level=mode==='ultra'?4:mode==='fps'?0:2
+    this.cooldown=0
+    this.reset()
+  }
+
+  reset() {
+    this.fast=this.slow=0
+  }
+
+  measure(fps,deviceDpr) {
+    if(!this.mobile || this.mode!=='auto')return
+    this.cooldown=Math.max(0,this.cooldown-1)
+    this.slow=fps<50?this.slow+1:0
+    this.fast=fps>=58?this.fast+1:0
+    if(this.level>0 && this.slow>=3) {
+      this.level--
+      this.cooldown=30
+      this.reset()
+    } else if(!this.cooldown && this.fast>=12 && this.level<4 &&
+              (this.level<2 || deviceDpr>caps[this.level])) {
+      this.level++
+      this.reset()
+    }
+  }
+}
+
+export function rendering(renderer,scene,camera,mobile,mode='auto') {
   const gl=renderer.getContext()
   const hdr=renderer.extensions.has('EXT_color_buffer_float') ||
     renderer.extensions.has('EXT_color_buffer_half_float')
-  const samples=mobile ? 0 : gl.getInternalformatParameter(gl.RENDERBUFFER,
-    hdr?gl.RGBA16F:gl.RGBA8,gl.SAMPLES).find(n=>n<=4) || 0
+  const counts=gl.getInternalformatParameter(gl.RENDERBUFFER,hdr?gl.RGBA16F:gl.RGBA8,gl.SAMPLES)??[]
+  const depth=gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES)??[]
+  const msaa=Math.max(0,...counts.filter(n=>n<=4 && depth.includes(n)))
+  const quality=new Quality(mobile,mode)
   const target=new T.WebGLRenderTarget(window.innerWidth,window.innerHeight,{
-    format:T.RGBAFormat,type:hdr?T.HalfFloatType:T.UnsignedByteType,samples
+    format:T.RGBAFormat,type:hdr?T.HalfFloatType:T.UnsignedByteType,resolveDepthBuffer:false
   })
   const composer=new EffectComposer(renderer,target)
   composer.addPass(new RenderPass(scene,camera))
@@ -21,27 +62,87 @@ export function rendering(renderer,scene,camera,mobile) {
     rt.texture.type=target.texture.type
   }
   composer.addPass(bloom)
-  composer.addPass(new OutputPass())
-  let debug
-  if(new URLSearchParams(window.location.search).get('debug')==='1') {
-    debug=document.createElement('output')
-    debug.id='render-debug'
-    document.body.append(debug)
+  const output=new OutputPass()
+  // Output goes straight to the canvas. Reuse one MSAA scene buffer across frames.
+  output.needsSwap=false
+  composer.addPass(output)
+
+  const debug=new URLSearchParams(window.location.search).get('debug')==='1'
+  let meter,elapsed=0,frames=0,fps=0,warmup=true
+  function report() {
+    if(!meter || meter.hidden)return
+    const canvas=renderer.domElement
+    const line=`${fps||'…'} FPS · ${modes[quality.mode]}`
+    meter.textContent=debug ? line+` · MSAA ${composer.readBuffer.samples}× · ${mobile?'mobile':'desktop'}\n`+
+      `DPR ${renderer.getPixelRatio()} (device ${window.devicePixelRatio}) · ${canvas.width}×${canvas.height}` : line
+  }
+  function showMeter(enabled) {
+    if(enabled && !meter) {
+      meter=document.createElement('div')
+      meter.id='render-debug'
+      document.body.append(meter)
+    }
+    if(meter)meter.hidden=!enabled
+    report()
+  }
+  function resetTiming() {
+    frames=elapsed=fps=0
+    warmup=true
+    quality.reset()
   }
   function resize() {
     const {innerWidth:width,innerHeight:height,devicePixelRatio}=window
+    const samples=quality.level>0?msaa:0
+    const buffer=composer.readBuffer
+    if(buffer.samples!==samples) {
+      buffer.dispose()
+      buffer.samples=samples
+    }
     camera.resize(width/height)
-    renderer.setPixelRatio(Math.min(devicePixelRatio,2))
+    const dpr=Math.min(devicePixelRatio,caps[quality.level])
+    if(renderer.getPixelRatio()!==dpr)renderer.setPixelRatio(dpr)
     renderer.setSize(width,height,false)
-    // Both APIs take CSS pixels and apply the same DPR internally.
     composer.setPixelRatio(renderer.getPixelRatio())
     composer.setSize(width,height)
-    if(debug) {
-      const canvas=renderer.domElement
-      debug.textContent=`${mobile?'mobile':'desktop'} · DPR ${renderer.getPixelRatio()} (device ${devicePixelRatio}) · ${canvas.width}×${canvas.height}`
-    }
+    bloom.enabled=quality.level>=2
+    // Reduce only the glow pyramid. Scene colour and output stay full resolution.
+    if(mobile)bloom.setSize(width*dpr*.5,height*dpr*.5)
+    resetTiming()
+    report()
   }
+  function measure(dt) {
+    if(warmup) {
+      warmup=false
+      return
+    }
+    if(dt<=0)return
+    frames++
+    elapsed+=dt
+    if(elapsed<1)return
+    fps=Math.round(frames/elapsed)
+    frames=elapsed=0
+    const last=quality.level
+    quality.measure(fps,window.devicePixelRatio)
+    if(quality.level!==last)resize()
+    else report()
+  }
+  function render(dt) {
+    // Resizing clears the canvas, so perform it before drawing this frame.
+    measure(dt)
+    composer.render(dt)
+  }
+  render.configure=(next,showFps)=>{
+    if(next!==quality.mode) {
+      quality.select(next)
+      resize()
+    }
+    showMeter(debug||showFps)
+  }
+  render.resetTiming=resetTiming
+  render.quality=quality
+  render.samples=()=>composer.readBuffer.samples
   resize()
+  showMeter(debug)
   window.addEventListener('resize',resize)
-  return dt=>composer.render(dt)
+  return render
 }

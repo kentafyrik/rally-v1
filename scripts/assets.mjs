@@ -104,7 +104,7 @@ async function model(path,out,size,select) {
   }
   if (!triangles) throw Error('No matching meshes in '+path)
   if (select===cockpit) {
-    const budget=size===1024 ? 30000 : 55000
+    const budget=55000
     if (Math.abs(triangles-budget)>budget*.1) throw Error('Unexpected BMW triangle count: '+triangles)
   }
   await doc.transform(prune())
@@ -120,7 +120,8 @@ async function model(path,out,size,select) {
 
 function firs(name,size) {
   if (name.includes('LOD3')) return size===1024 && /^Christmas tree(_2)?_LOD/.test(name)
-  const lod = size===1024 ? [1,2] : [0,1,2]
+  // The closest row contains only the two full-size trees on mobile.
+  const lod = size===1024 && /tree_[78]_/.test(name) ? [1,2] : [0,1,2]
   return /^Christmas tree(_[278])?_LOD/.test(name) && lod.some(i=>name.includes('LOD'+i))
 }
 function signs(name) {
@@ -153,7 +154,7 @@ function carPart(name,p,size) {
   const needle=name.match(/needle_(\w+)_alpina_E36/)
   const part=needle ? needle[1] : wheel?'Wheel': 'Cabin'
   if (p.getIndices().getCount()>750) {
-    const ratio = size===1024 ? (wheel ? .75 : .38) : (wheel ? 1 : .87)
+    const ratio = wheel ? 1 : .87
     simplifyPrimitive(p,{simplifier:MeshoptSimplifier,ratio,error:.02})
   }
   return part+'_'+p.getMaterial().getName()+'_'+p.listSemantics().join('')

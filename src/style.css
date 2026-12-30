@@ -9,7 +9,7 @@ html,body,#app,canvas,button{touch-action:none;-webkit-touch-callout:none;-webki
 body{margin:0;overflow:hidden}
 body,#game,#hud,#loading{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
 #hud{pointer-events:none;color:rgba(224,236,248,.85);text-shadow:0 1px 5px #030917aa}
-#render-debug{position:fixed;left:var(--left);top:calc(var(--top) + 50px);pointer-events:none;background:#000c;padding:3px 5px;font:11px monospace}
+#render-debug{position:fixed;left:var(--left);top:calc(var(--top) + 50px);pointer-events:none;background:#000c;color:#ff9c54;padding:3px 5px;font:11px/1.3 monospace;white-space:pre}
 button,select,input{font:inherit;cursor:pointer;pointer-events:auto}
 button{color:inherit;border:1px solid #d4e5ff36;background:#0c1521bf;display:grid;place-items:center;border-radius:10px;padding:0}
 strong{font:italic 800 27px/1 'Exo 2',sans-serif;letter-spacing:-.04em}

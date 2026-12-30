@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { Windshield } from './Windshield.js'
+import { dialMaterial, hubs, sweep } from './Dials.js'
 import { group } from './model.js'
 
 // The release uses +Z for the nose, with the floor origin below the physics body.
@@ -17,7 +18,6 @@ export class CarInterior {
     const column=group(bmw,.381,.8264,.292)
     column.rotation.x=.296
     this.wheel=group(column)
-    const hubs={speedo:[.4095,.884,.514],tacho:[.3035,.884,.514],fuel:[.4885,.855,.51],temp:[.2245,.855,.51]}
     this.needles={}
     for(const mesh of [...bmw.children]) {
       if(!mesh.isMesh)continue
@@ -34,10 +34,14 @@ export class CarInterior {
         mesh.material=new T.MeshBasicMaterial({color:0xff5212})
         continue
       }
-      if(/gauges_alpina|obc_display|BMWE36_int$/.test(mat.name)) {
+      if(mat.name==='E36_gauges_alpina') {
+        mesh.material=dialMaterial(mesh.geometry,anisotropy)
+        continue
+      }
+      if(/obc_display|BMWE36_int$/.test(mat.name)) {
         mat.emissiveMap=mat.map
         mat.emissive.set('#ff6a00')
-        mat.emissiveIntensity=mat.name.includes('gauges')?3.2:1.3
+        mat.emissiveIntensity=1.3
       }
       if(mat.name==='mirror') {
         mat.emissive.set(0x09101b)
@@ -49,15 +53,15 @@ export class CarInterior {
       mat.metalness=Math.min(mat.metalness,.18)
     }
     // Raise the adjustable column slightly so the rim clears the dials.
-    column.position.y+=.045
+    column.position.y+=.067
   }
 
   update(vehicle,wipers,dt,angle,lights) {
     this.glass.update(dt,wipers,vehicle.speed,lights)
     this.wheel.rotation.z=vehicle.steer/.575*angle*Math.PI/360
     const {speedo,tacho,fuel,temp}=this.needles
-    speedo.rotation.z=T.MathUtils.clamp(vehicle.speed*3.6/280,0,1)*4.4-2.2
-    tacho.rotation.z=vehicle.rpm/8000*4.4-2.2
+    speedo.rotation.z=(2*T.MathUtils.clamp(vehicle.speed*3.6/280,0,1)-1)*sweep
+    tacho.rotation.z=(2*T.MathUtils.clamp(vehicle.rpm/8000,0,1)-1)*sweep
     fuel.rotation.z=.53
     temp.rotation.z=-.09
   }
