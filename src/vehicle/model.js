@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Glow } from '../world/Glow.js'
 
-const halogen=0xffd7a3
+const halogen=0xffc586
 
 export const paint = (color, metalness=0, roughness=.65) => new T.MeshStandardMaterial({color,metalness,roughness})
 export function part(parent,geometry,material,x=0,y=0,z=0) {
@@ -42,7 +42,7 @@ export class Headlights {
     this.haze.visible=mode!==0
     this.haze.material.uniforms.gain.value=mode===2 ? .032 : .019
     this.lights.forEach((lamp,i)=>{
-      lamp.intensity=[0,320,840][mode]
+      lamp.intensity=[0,260,680][mode]
       lamp.distance=mode===2?115:55
       lamp.angle=mode===2 ? .54 : .78
       lamp.target.position.y=mode===2?-.16:-.78

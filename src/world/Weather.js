@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { filtered, noiseField, randomSequence } from './textures.js'
+import { filtered, noiseField, randomSequence, snowSprite } from './textures.js'
 
 function skyDome(scene) {
   const n = noiseField(129), random = randomSequence(654)
@@ -30,15 +30,11 @@ function skyDome(scene) {
     varying vec3 dir;
     void main(){
       vec3 view=normalize(dir);
-      vec3 moon=normalize(vec3(.12,.125,-1.));
-      float d=length(moon-view);
       float h=max(0.,view.y);
       vec3 tex=texture2D(clouds,vec2(atan(view.x,-view.z)*.15915+.5,sqrt(h))).rgb;
       vec3 tint=vec3(.34,.59,1.);
       vec3 col=mix(haze,vec3(.002,.005,.018),smoothstep(0.,.65,h));
       col+=tint*(.05*tex.g*tex.g+.44*pow(max(0.,tex.r-tex.g),2.));
-      col+=tint*(.003/(d+.014))*(.28+tex.g);
-      col+=vec3(.69,.84,1.)*(1.-smoothstep(.019,.021,d))*(4.-tex.g*2.);
       gl_FragColor=vec4(mix(haze,col,smoothstep(.0,.11,h)),1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -47,19 +43,6 @@ function skyDome(scene) {
   sky.renderOrder=10 // Shade only sky pixels left by the opaque geometry.
   scene.add(sky)
   return sky
-}
-
-function snowSprite() {
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 64
-  const ctx = canvas.getContext('2d')
-  const alpha = ctx.createRadialGradient(32,32,0,32,32,32)
-  alpha.addColorStop(0,'white')
-  alpha.addColorStop(.35,'rgba(255,255,255,.75)')
-  alpha.addColorStop(1,'rgba(255,255,255,0)')
-  ctx.fillStyle = alpha
-  ctx.fillRect(0,0,64,64)
-  return filtered(new T.CanvasTexture(canvas))
 }
 
 // Draw all three depth bands together. World-space wind plus camera motion gives
@@ -73,9 +56,9 @@ function snowfall(scene,mobile,sprite,beams) {
       layers.push(near,far,size*(.64+.72*random()),alpha*(.55+.45*random()))
     }
   }
-  layer(mobile?2200:4700,14,62,.086,.18) // dust
-  layer(mobile?950:2000,2.8,23,.078,.38) // falling snow
-  layer(mobile?64:108,.9,5.8,.115,.21) // defocused foreground
+  layer(mobile?2200:4700,14,62,.086,.15) // dust
+  layer(mobile?950:2000,2.8,23,.072,.23) // falling snow
+  layer(mobile?64:108,.9,5.8,.09,.12) // defocused foreground
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
@@ -108,9 +91,9 @@ function snowfall(scene,mobile,sprite,beams) {
           beam=max(beam,cone*(1.-smoothstep(.35*reach,reach,length(ray))));
         }
         beam=min(1.,beam*strength);
-        flake=vec4(mix(vec3(.54,.69,1.),vec3(1.,.76,.48),beam),band.w*fade*(1.+beam*1.6));
+        flake=vec4(mix(vec3(.54,.69,1.),vec3(1.,.68,.38),beam),band.w*fade*(1.+beam*.85));
         gl_Position=projectionMatrix*p;
-        gl_PointSize=clamp(pixels*band.z/max(1.,depth),2.,max(2.,pixels*.055));
+        gl_PointSize=clamp(pixels*band.z/max(1.,depth),2.,max(2.,pixels*.035));
       }`,
     fragmentShader:`
       uniform sampler2D sprite;
@@ -167,7 +150,7 @@ export class Weather {
     moon.position.set(30,60,-40)
     scene.add(moon)
     this.sky=skyDome(scene)
-    const sprite = snowSprite()
+    const sprite = filtered(new T.CanvasTexture(snowSprite()))
     this.elapsed=snowfall(scene,mobile,sprite,beams)
     this.powder=particles(scene,sprite,320,mobile?180:400)
     this.chunks=particles(scene,sprite,74,mobile?70:160)

@@ -164,16 +164,16 @@ test('reflectors receive world-space headlight directions and turn off with head
   assert.equal(lights.haze.material.depthWrite,false)
   const lowGlow=lights.haze.material.uniforms.gain.value
   for(const lamp of lights.lights) {
-    assert.equal(lamp.color.getHex(),0xffd7a3)
+    assert.equal(lamp.color.getHex(),0xffc586)
     assert.equal(lamp.decay,2)
     assert.equal(lamp.penumbra,.96)
-    assert.equal(lamp.intensity,320)
+    assert.equal(lamp.intensity,260)
   }
   assert.ok(lights.beams.origin.value[0].x>39)
   assert.ok(lights.beams.aim.value.every(v=>v.x<-.99))
   const low=lights.beams.reach.value
   lights.update(2)
-  assert.ok(lights.lights.every(light=>light.intensity===840))
+  assert.ok(lights.lights.every(light=>light.intensity===680))
   assert.ok(lights.haze.material.uniforms.gain.value>lowGlow)
   assert.ok(lights.beams.reach.value>low)
   lights.update(0)
@@ -197,6 +197,7 @@ function fixture(world) {
   const assets={signs,lantern}
   for(const name of ['City_lantern','Glass_Glass_color_0']) {
     const mesh=new T.Mesh(new T.BoxGeometry())
+    if(name.startsWith('Glass_'))mesh.geometry.translate(0,6,1.25)
     mesh.name=name
     lantern.add(mesh)
   }
@@ -205,6 +206,20 @@ function fixture(world) {
   }
   return {scene,road:new Roadside(scene,{samples},assets,{},world)}
 }
+
+test('soft halos and spots share the transformed glass centre on either side of the road',()=>{
+  const {road}=fixture()
+  road.update(new T.Vector3())
+  assert.equal(road.halos.material.uniforms.gain.value,.28)
+  const matrix=new T.Matrix4()
+  for(let i=0;i<2;i++) {
+    road.halos.getMatrixAt(i,matrix)
+    const centre=new T.Vector3(0,6,1.25).applyMatrix4(road.lamps[i].matrix)
+    assert.ok(new T.Vector3().setFromMatrixPosition(matrix).distanceTo(centre)<1e-5)
+    assert.ok(road.pool[i].position.equals(centre))
+    assert.deepEqual(new T.Vector3().setFromMatrixScale(matrix).toArray(),[15,10,1])
+  }
+})
 
 test('the same five spots follow the closest lamps as the car moves',()=>{
   const {scene,road}=fixture()

@@ -120,12 +120,12 @@ export function snowMaterial(assets,width,length) {
         #include <lights_fragment_end>
         // Compress diffuse glare on the near snow before bloom. Let narrow
         // specular glints through but limit outliers from grazing ice normals.
-        float nearField = smoothstep(2.,9.,vViewPosition.z);
-        reflectedLight.directDiffuse *= mix(.095,1.,nearField);
-        reflectedLight.directDiffuse /= 1.+reflectedLight.directDiffuse.r*1.22;
+        float nearField = smoothstep(2.,10.,vViewPosition.z);
+        reflectedLight.directDiffuse *= mix(.075,1.,nearField);
+        reflectedLight.directDiffuse /= 1.+reflectedLight.directDiffuse.r*mix(1.65,1.22,nearField);
         float grazing = 1.-saturate(dot(normal,geometryViewDir));
         reflectedLight.directSpecular *= 1.+1.8*rut*grazing*grazing;
-        reflectedLight.directSpecular /= 1.+reflectedLight.directSpecular.r*.46;
+        reflectedLight.directSpecular /= 1.+reflectedLight.directSpecular.r*mix(1.1,.46,nearField);
       `)
   }
   return material

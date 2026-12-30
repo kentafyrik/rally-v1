@@ -35,7 +35,13 @@ function reflective(material,beams) {
       vec3 c=diffuseColor.rgb;
       float red=smoothstep(.1,.45,c.r-max(c.g,c.b));
       float white=smoothstep(.25,.75,min(c.r,min(c.g,c.b)));
-      totalEmissiveRadiance+=strength*beam*(red*vec3(5.,.03,.01)+white*vec3(2.2,2.3,2.4));
+      vec3 foil=mix(white*vec3(.70,.73,.76),vec3(1.,.016,.006),red);
+      totalEmissiveRadiance=min(.84,strength*beam)*foil;
+    `).replace('#include <opaque_fragment>',`
+      // Direct light can still saturate a nearby post. Scale RGB together
+      // to keep the paint hue and stay below the .92 bloom threshold.
+      outgoingLight*=.90/max(.90,max3(outgoingLight));
+      #include <opaque_fragment>
     `)
   }
   return material
@@ -78,6 +84,10 @@ export class Roadside {
       list.push(item)
       return item
     }
+    // The asset pipeline bakes the lamp hierarchy into local vertex positions.
+    const glassGeometry=assets.lantern.children.find(node=>node.name.startsWith('Glass_')).geometry
+    glassGeometry.computeBoundingBox()
+    const head=glassGeometry.boundingBox.getCenter(new T.Vector3())
     this.lamps=[]
     for(const s of track.samples) {
       if(s.i%10===0) for(const side of [-1,1]) place(posts,s,side*4.84,-side*.16,.695)
@@ -89,7 +99,7 @@ export class Roadside {
         const side=s.i%50===17?1:-1
         const lamp=place(this.lamps,s,side*lampOffset,-side*Math.PI/2)
         lamp.target=s.p.clone().addScaledVector(s.right,side*3.4)
-        lamp.head=new T.Vector3(0,5.94,1.31).applyMatrix4(lamp.matrix)
+        lamp.head=head.clone().applyMatrix4(lamp.matrix)
         lamp.lit=true
         if(world) {
           const {x,y,z}=form.position
@@ -125,7 +135,7 @@ export class Roadside {
         instance(node.geometry,lampMaterial(assets,false),this.lamps)
       }
     })
-    this.halos=new Glow(this.lamps.length,amber,.68)
+    this.halos=new Glow(this.lamps.length,amber,.28)
     this.halos.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(this.halos)
     this.pool=Array.from({length:5},()=>{
@@ -198,7 +208,7 @@ export class Roadside {
     const halos=this.halos
     halos.count=0
     for(const {head,distance} of this.lamps) {
-      if(distance<130**2)halos.addHalo(head.x,head.y,head.z,9,9)
+      if(distance<130**2)halos.addHalo(head.x,head.y,head.z,15,10)
     }
     halos.instanceMatrix.clearUpdateRanges()
     halos.instanceMatrix.addUpdateRange(0,halos.count*16)

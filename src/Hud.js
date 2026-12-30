@@ -12,6 +12,20 @@ export class Hud {
     this.refresh=0
   }
 
+  showHelp() {
+    const hide=()=>{
+      $('help').style.opacity=0
+      clearTimeout(timer)
+      window.removeEventListener('keydown',hide)
+      window.removeEventListener('pointerdown',hide)
+      this.hideHelp=null
+    }
+    const timer=setTimeout(hide,3300)
+    this.hideHelp=hide
+    window.addEventListener('keydown',hide)
+    window.addEventListener('pointerdown',hide)
+  }
+
   toast(text) {
     $('toast').textContent=text
     $('toast').style.opacity=1
@@ -54,7 +68,6 @@ export class Hud {
     $('gear').textContent=vehicle.gear===-1?'R':vehicle.gear
     this.rev.style.transform='scaleX('+vehicle.rpm/8000+')'
     this.rev.style.background=vehicle.rpm>6600?'#ff9c59':''
-    $('help').style.opacity=this.moving?0:1
     $('lap').textContent='КРУГ '+two(this.lap)
     $('distance').textContent=((this.track.count-Math.max(0,this.distance))*this.track.step/1000).toFixed(2)+' КМ'
     $('done').style.transform='scaleX('+Math.max(0,this.distance/this.track.count)+')'

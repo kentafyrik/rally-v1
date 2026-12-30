@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { filtered } from '../world/textures.js'
+import { filtered, snowSprite } from '../world/textures.js'
 import { group, part, box, paint } from './model.js'
 
 const width=1.41, height=.797
@@ -15,6 +15,7 @@ export class Windshield {
     canvas.width=Math.round(width*px)
     canvas.height=Math.round(height*px)
     this.ctx=canvas.getContext('2d')
+    this.flake=snowSprite()
     this.map=filtered(new T.CanvasTexture(canvas),anisotropy)
     this.map.colorSpace=T.SRGBColorSpace
     const glass=part(frame,new T.PlaneGeometry(width,height),
@@ -87,16 +88,8 @@ export class Windshield {
       d.y-=delta*(.008+.015*speed/50)*(1-ice)
       const alpha=brightness*(1-T.MathUtils.smoothstep(d.age,1,3))
       if(ice>0) {
-        // A bright irregular crystal contracts into a bead of meltwater.
-        c.fillStyle='#eff9ff'
-        c.beginPath()
-        for(let i=0;i<12;i++) {
-          const a=d.x*40+i*Math.PI/6
-          const size=r*(i%2 ? .56 : 1)
-          c.lineTo(d.x+size*Math.cos(a),d.y+size*Math.sin(a))
-        }
-        c.globalAlpha=alpha*ice
-        c.fill()
+        c.globalAlpha=.32*alpha*ice
+        c.drawImage(this.flake,d.x-r,d.y-r,2*r,2*r)
       }
       if(ice<1) {
         c.globalAlpha=alpha*(1-ice)

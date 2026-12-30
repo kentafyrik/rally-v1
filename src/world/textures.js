@@ -1,5 +1,22 @@
 import * as T from 'three'
 
+// Shared by the airborne points and the flakes melting on the windshield.
+let sprite
+export function snowSprite() {
+  if(sprite)return sprite
+  sprite=document.createElement('canvas')
+  sprite.width=sprite.height=64
+  const ctx=sprite.getContext('2d')
+  const alpha=ctx.createRadialGradient(32,32,0,32,32,32)
+  alpha.addColorStop(0,'white')
+  alpha.addColorStop(.3,'rgba(255,255,255,.85)')
+  alpha.addColorStop(.65,'rgba(255,255,255,.28)')
+  alpha.addColorStop(1,'rgba(255,255,255,0)')
+  ctx.fillStyle=alpha
+  ctx.fillRect(0,0,64,64)
+  return sprite
+}
+
 export function filtered(map,anisotropy=1) {
   map.generateMipmaps = true
   map.minFilter = T.LinearMipmapLinearFilter

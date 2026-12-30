@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { InputManager } from '../src/input/InputManager.js'
+import { Hud } from '../src/Hud.js'
 
 class Control extends EventTarget {
   constructor(action) {
@@ -40,6 +41,24 @@ function setup(){
   }
   return {input,down,actions}
 }
+
+test('driving hint fades on first input or after 3.3 seconds at rest',t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  for(const event of ['keydown','pointerdown',null]) {
+    setup()
+    document.getElementById('map').getContext=()=>({})
+    document.querySelector=()=>new Control()
+    const hud=new Hud()
+    const help=document.getElementById('help')
+    hud.showHelp()
+    t.mock.timers.tick(3000)
+    assert.notEqual(help.style.opacity,0)
+    if(event)emit(window,event,{code:'Space'})
+    else t.mock.timers.tick(300)
+    assert.equal(help.style.opacity,0)
+    assert.equal(hud.moving,false)
+  }
+})
 
 test('touch fallback releases only the missing finger, even on the same pedal',()=>{
   const {input,down}=setup()

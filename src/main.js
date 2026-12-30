@@ -45,6 +45,7 @@ async function start() {
   const state={lights:1,wipers:false,audio}
   hud.switches(state)
   const input=new InputManager(action=>{
+    hud.hideHelp?.()
     switch(action) {
       case 'reset':
         vehicle.reset()
@@ -89,6 +90,7 @@ async function start() {
     const dt=Math.min(.085,frameTime)
     previous=now
     const commands=input.poll()
+    if(hud.hideHelp && (commands.steer||commands.gas||commands.brake||commands.hand))hud.hideHelp()
     if(input.paused||document.hidden){
       render.resetTiming()
       audio.update(vehicle,0,true)
@@ -120,6 +122,7 @@ async function start() {
   }
   frame(performance.now())
   loading.remove()
+  hud.showHelp()
   renderer.setAnimationLoop(frame)
 }
 

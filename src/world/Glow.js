@@ -1,6 +1,6 @@
 import * as T from 'three'
 
-// Billboard in view space. Each instance stores centre and diameter in metres.
+// Billboard in view space. Each instance stores centre, width and height in metres.
 // The radial profile has a compact core and a long, soft scattering tail.
 export class Glow extends T.InstancedMesh {
   constructor(capacity,color,opacity) {
@@ -24,8 +24,9 @@ export class Glow extends T.InstancedMesh {
         varying float fade;
         void main() {
           float r2=dot(radial,radial);
-          float halo=max(0.,1.-r2);
-          gl_FragColor=vec4(tint,gain*fade*halo*halo/(1.+12.*r2));
+          float core=exp2(-180.*r2);
+          float mist=exp2(-6.*r2)*(1.-smoothstep(.5,1.,r2));
+          gl_FragColor=vec4(tint,gain*fade*mix(mist,core,.55));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`
