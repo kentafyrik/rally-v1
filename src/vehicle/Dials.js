@@ -76,5 +76,5 @@ export function dialMaterial(geometry,anisotropy) {
   const map=filtered(new T.CanvasTexture(canvas),anisotropy)
   map.flipY=false
   map.colorSpace=T.SRGBColorSpace
-  return new T.MeshBasicMaterial({map})
+  return new T.MeshBasicMaterial({map,color:new T.Color(1.85,1.46,1.12)})
 }

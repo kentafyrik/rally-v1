@@ -1,10 +1,12 @@
 import * as T from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
+import { Glow } from './Glow.js'
 import { bankEdge } from './Track.js'
 
 const up=new T.Vector3(0,1,0)
 const lampOffset=bankEdge-.3
 const impactThreshold=2.5
+const amber=0xffbe73
 const lampIntensity=620
 
 function reflective(material,beams) {
@@ -47,7 +49,7 @@ function lampMaterial(a,glass) {
     map:a[prefix+'BaseColor'],roughnessMap:a[prefix+'Roughness'],
     metalnessMap:a[prefix+'Metallic'],metalness:1,
     normalMap:glass?null:a.Flashlight_Normal,
-    emissive:glass?0xffb36b:0,emissiveMap:glass?a.Glass_Emissive:null,
+    emissive:glass?amber:0,emissiveMap:glass?a.Glass_Emissive:null,
     emissiveIntensity:glass?8:0
   })
 }
@@ -123,8 +125,11 @@ export class Roadside {
         instance(node.geometry,lampMaterial(assets,false),this.lamps)
       }
     })
+    this.halos=new Glow(this.lamps.length,amber,.68)
+    this.halos.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(this.halos)
     this.pool=Array.from({length:5},()=>{
-      const light=new T.SpotLight(0xffb876,lampIntensity,22,1.16,.92,2)
+      const light=new T.SpotLight(amber,lampIntensity,22,1.16,.92,2)
       scene.add(light,light.target)
       return light
     })
@@ -190,6 +195,14 @@ export class Roadside {
       mesh.instanceMatrix.needsUpdate=true
     }
     for(const lamp of this.lamps) lamp.distance=lamp.lit?lamp.head.distanceToSquared(position):Infinity
+    const halos=this.halos
+    halos.count=0
+    for(const {head,distance} of this.lamps) {
+      if(distance<130**2)halos.addHalo(head.x,head.y,head.z,9,9)
+    }
+    halos.instanceMatrix.clearUpdateRanges()
+    halos.instanceMatrix.addUpdateRange(0,halos.count*16)
+    halos.instanceMatrix.needsUpdate=true
     this.lamps.sort((a,b)=>a.distance-b.distance)
     this.pool.forEach((light,i)=>{
       const lamp=this.lamps[i]

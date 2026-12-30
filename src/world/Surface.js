@@ -1,4 +1,18 @@
 import * as T from 'three'
+import { filtered, noiseField } from './textures.js'
+
+// Bake periodic two-dimensional noise once. Mips filter out subpixel edge detail.
+function rutNoise(anisotropy) {
+  const noise=noiseField(280)
+  const size=128
+  const data=Uint8Array.from({length:size*size},(_,i)=>{
+    const u=i%size/size,v=Math.floor(i/size)/size
+    return 128+160*noise(u,v,9,6)+90*noise(u,v,32,24)
+  })
+  const map=new T.DataTexture(data,size,size,T.RedFormat)
+  map.wrapS=map.wrapT=T.RepeatWrapping
+  return filtered(map,anisotropy)
+}
 
 // U spans the road (banks extend outside 0..1), V is cumulative length in metres.
 export function snowMaterial(assets,width,length) {
@@ -8,11 +22,13 @@ export function snowMaterial(assets,width,length) {
   snow.normal.repeat.x=width
   material.normalScale.set(.85,.85)
   const period=metres=>(length/Math.round(length/metres)).toFixed(8)
+  const noise=rutNoise(snow.color.anisotropy)
   material.onBeforeCompile = shader=>{
     shader.vertexShader = 'attribute float bend; varying float curve;\n'+shader.vertexShader
       .replace('#include <uv_vertex>','#include <uv_vertex>\ncurve=bend;')
     const layers={tracks,ice,dirt,bank}
-    let header = 'varying float curve;\n'
+    shader.uniforms.edgeNoise={value:noise}
+    let header = 'uniform sampler2D edgeNoise; varying float curve;\n'
     for (const [name,layer] of Object.entries(layers)) {
       for (const key of ['color','normal']) {
         header+='uniform sampler2D '+name+key+';\n'
@@ -31,20 +47,24 @@ export function snowMaterial(assets,width,length) {
                               + .05*sin(m.y*(6.2831853/${period(12)}));
       float x = m.x-center;
       float offset = abs(x)-.755;
-      float wheel = abs(offset+grain*.17);
-      float rut = 1.-smoothstep(.09,.26,wheel);
-      float ridge = smoothstep(.11,.21,wheel)*(1.-smoothstep(.21,.34,wheel));
-      float lane = 1.-smoothstep(1.05,1.74,abs(x)+grain*.46);
+      float drift = texture2D(edgeNoise,vec2(m.x*.46,m.y/${period(4.8)})).r-.5;
+      float aa = min(.18,.5*fwidth(x));
+      float wheel = abs(offset)+drift*.19+grain*.08;
+      float rut = 1.-smoothstep(.045-aa,.31+aa,wheel);
+      float wear = 1.-smoothstep(.09-aa,.55+aa,wheel+drift*.14);
 
       // Rotate both the horizontal tracks and their tangent-space normals.
       // The two chevron bands are at V=.405 and .220 after texture flipY.
       vec2 trailUV = vec2(m.y/${period(4.5)},.3125-x*(.185/1.51));
-      vec4 trail = texture2D(tracksnormal,trailUV);
-      trail.xy = .5+vec2(.5-trail.y,trail.x-.5);
-      float wear = (.16+.49*lane+.31*ridge)*(1.-smoothstep(3.6,4.55,abs(m.x)));
-      vec3 packedSnow = vec3(.79,.88,1.)*(.18+texture2D(trackscolor,trailUV).r*1.75);
-      surface = mix(surface,trail,wear);
-      albedo = mix(albedo,packedSnow,wear)+ridge*.12;
+      vec2 trailDx = dFdx(trailUV), trailDy = dFdy(trailUV);
+      if(wear>0.) {
+        vec4 trail = textureGrad(tracksnormal,trailUV,trailDx,trailDy);
+        trail.xy = .5+vec2(.5-trail.y,trail.x-.5);
+        float trackGrain = textureGrad(trackscolor,trailUV,trailDx,trailDy).r;
+        vec3 packedSnow = vec3(.79,.88,1.)*(.53+trackGrain*1.35);
+        surface = mix(surface,trail,.46*wear);
+        albedo = mix(albedo,packedSnow,.65*wear);
+      }
 
       // Fade tread grooves before they shrink to a pixel. Keep the pitch
       // periodic across the lap seam, even when the road bends.
@@ -55,12 +75,12 @@ export function snowMaterial(assets,width,length) {
       if(rut>0.) {
         const float tile = ${period(2.45)};
         vec4 polish = textureGrad(icenormal,m/tile,dx/tile,dy/tile);
-        polish.a = clamp(.15+.42*polish.a,.15,.3);
+        polish.a = min(.28,.18+.30*polish.a+.018*groove);
         surface.rgb = mix(surface.rgb,polish.rgb,.78*rut);
         surface.a = mix(surface.a,polish.a,rut);
-        albedo = mix(albedo,vec3(.09,.135,.19)+textureGrad(icecolor,m/tile,dx/tile,dy/tile).rgb,rut);
-        albedo *= 1.-.29*groove;
-        surface.a += .16*groove;
+        vec3 iceTint = textureGrad(icecolor,m/tile,dx/tile,dy/tile).rgb;
+        albedo = mix(albedo,vec3(.24,.30,.36)+iceTint,.43*rut);
+        albedo *= 1.-.065*groove;
       }
       // Reuse the snow normal at a finer scale for nearby snow crystals.
       float detail = 1.-smoothstep(.014,.045,max(length(dx),length(dy)));
@@ -96,6 +116,16 @@ export function snowMaterial(assets,width,length) {
         // Reduce grazing highlights when a pixel spans several tread blocks.
         bump.xy *= normalScale*(1.-.45*smoothstep(.5,2.,footprint));
         normal = normalize(tbn*bump);
+      `).replace('#include <lights_fragment_end>',`
+        #include <lights_fragment_end>
+        // Compress diffuse glare on the near snow before bloom. Let narrow
+        // specular glints through but limit outliers from grazing ice normals.
+        float nearField = smoothstep(2.,9.,vViewPosition.z);
+        reflectedLight.directDiffuse *= mix(.095,1.,nearField);
+        reflectedLight.directDiffuse /= 1.+reflectedLight.directDiffuse.r*1.22;
+        float grazing = 1.-saturate(dot(normal,geometryViewDir));
+        reflectedLight.directSpecular *= 1.+1.8*rut*grazing*grazing;
+        reflectedLight.directSpecular /= 1.+reflectedLight.directSpecular.r*.46;
       `)
   }
   return material

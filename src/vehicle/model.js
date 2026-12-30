@@ -1,4 +1,7 @@
 import * as T from 'three'
+import { Glow } from '../world/Glow.js'
+
+const halogen=0xffd7a3
 
 export const paint = (color, metalness=0, roughness=.65) => new T.MeshStandardMaterial({color,metalness,roughness})
 export function part(parent,geometry,material,x=0,y=0,z=0) {
@@ -19,11 +22,15 @@ export function group(parent,x=0,y=0,z=0) {
 
 export class Headlights {
   constructor(car) {
+    this.haze=new Glow(4,halogen,0)
+    car.add(this.haze)
     this.lights=[-1,1].map(sign=>{
-      const lamp=new T.SpotLight(0xfff6e7,0,55,.48,.78,.62)
+      const lamp=new T.SpotLight(halogen,0,55,.78,.96,2)
       lamp.position.set(.64*sign,.15,-2.12)
       lamp.target.position.set(sign*1.9,-.78,-25)
       car.add(lamp,lamp.target)
+      this.haze.addHalo(.87*sign,.08,-6.4,5.8,2.5)
+      this.haze.addHalo(1.4*sign,.04,-16,12,4.2)
       return lamp
     })
     const pair=()=>({value:[new T.Vector3(),new T.Vector3()]})
@@ -32,10 +39,12 @@ export class Headlights {
 
   update(mode) {
     const b=this.beams
+    this.haze.visible=mode!==0
+    this.haze.material.uniforms.gain.value=mode===2 ? .032 : .019
     this.lights.forEach((lamp,i)=>{
-      lamp.intensity=[0,32,71][mode]
+      lamp.intensity=[0,320,840][mode]
       lamp.distance=mode===2?115:55
-      lamp.angle=mode===2 ? .34 : .5
+      lamp.angle=mode===2 ? .54 : .78
       lamp.target.position.y=mode===2?-.16:-.78
       lamp.getWorldPosition(b.origin.value[i])
       lamp.target.getWorldPosition(b.aim.value[i]).sub(b.origin.value[i]).normalize()

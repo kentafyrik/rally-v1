@@ -7,6 +7,7 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { VehiclePhysics,fixedStep } from '../src/vehicle/VehiclePhysics.js'
 import { CockpitCamera } from '../src/vehicle/CockpitCamera.js'
 import { graphicsProfile } from '../src/assets.js'
+import { hubs } from '../src/vehicle/Dials.js'
 import { Headlights } from '../src/vehicle/model.js'
 import { Roadside } from '../src/world/Roadside.js'
 
@@ -46,6 +47,8 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
   check(1688,780)
   assert.equal(composer.readBuffer.samples,4)
   assert.equal(composer.passes[1].enabled,true)
+  const {threshold,strength,radius}=composer.passes[1]
+  assert.deepEqual([threshold,strength,radius],[.92,.39,.54])
   for(let i=0;i<150;i++)render(1/30)
   check(1688,780)
   assert.equal(composer.passes[1].enabled,false)
@@ -156,13 +159,27 @@ test('reflectors receive world-space headlight directions and turn off with head
   car.rotation.y=Math.PI/2
   const lights=new Headlights(car)
   lights.update(1)
+  assert.equal(lights.haze.count,4)
+  assert.equal(lights.haze.material.blending,T.AdditiveBlending)
+  assert.equal(lights.haze.material.depthWrite,false)
+  const lowGlow=lights.haze.material.uniforms.gain.value
+  for(const lamp of lights.lights) {
+    assert.equal(lamp.color.getHex(),0xffd7a3)
+    assert.equal(lamp.decay,2)
+    assert.equal(lamp.penumbra,.96)
+    assert.equal(lamp.intensity,320)
+  }
   assert.ok(lights.beams.origin.value[0].x>39)
   assert.ok(lights.beams.aim.value.every(v=>v.x<-.99))
   const low=lights.beams.reach.value
   lights.update(2)
+  assert.ok(lights.lights.every(light=>light.intensity===840))
+  assert.ok(lights.haze.material.uniforms.gain.value>lowGlow)
   assert.ok(lights.beams.reach.value>low)
   lights.update(0)
   assert.equal(lights.beams.strength.value,0)
+  assert.equal(lights.haze.visible,false)
+  assert.ok(lights.lights.every(light=>light.intensity===0))
 })
 
 function fixture(world) {
@@ -193,6 +210,12 @@ test('the same five spots follow the closest lamps as the car moves',()=>{
   const {scene,road}=fixture()
   const pool=scene.children.filter(o=>o.isSpotLight)
   assert.equal(pool.length,5)
+  for(const lamp of pool) {
+    assert.equal(lamp.color.getHex(),0xffbe73)
+    assert.equal(lamp.intensity,620)
+    assert.equal(lamp.penumbra,.92)
+    assert.equal(lamp.decay,2)
+  }
   for(const z of [-380,-12,-190]) {
     const eye=new T.Vector3(0,1,z)
     const nearest=road.lamps.map(l=>l.head.distanceTo(eye)).sort((a,b)=>a-b).slice(0,5)
@@ -211,6 +234,11 @@ test('lamp trigger ignores slow contact then brakes once, goes dark and falls th
   const car=new VehiclePhysics(world,{at:()=>({p,i:0,rotation:new T.Quaternion()})})
   road.update(p)
   assert.ok(road.pool[0].position.equals(lamp.head))
+  const before=road.halos.count
+  assert.ok(before>0)
+  assert.equal(road.halos.material.depthTest,true)
+  assert.equal(road.halos.material.depthWrite,false)
+  assert.equal(road.halos.material.blending,T.AdditiveBlending)
   const [pole,glass]=road.batches.slice(-3).map(b=>b.mesh.material)
   assert.equal(pole.transparent,false)
   assert.equal(pole.opacity,1)
@@ -228,6 +256,7 @@ test('lamp trigger ignores slow contact then brakes once, goes dark and falls th
   road.step(car,fixedStep)
   road.update(p)
   assert.ok(!lamp.sensor.isEnabled())
+  assert.equal(road.halos.count,before-1)
   assert.ok(road.pool.every(l=>l.intensity>0 && !l.position.equals(lamp.head)))
   const v=car.body.linvel()
   assert.ok(Math.abs(v.z+14.4)<.01)
@@ -243,14 +272,25 @@ test('lamp trigger ignores slow contact then brakes once, goes dark and falls th
 
 test('landscape cockpit has bounded FOV and damped eye motion',()=>{
   const camera=new CockpitCamera()
+  const vehicle={body:{linvel:()=>({y:2})},accel:10,turnLoad:8,slip:1}
+  camera.follow(vehicle,0)
+  const rest=camera.position.clone()
+  camera.updateMatrixWorld()
   for(const aspect of [1.4,16/9,844/390,2.5]) {
     camera.resize(aspect)
-    assert.ok(camera.fov>=55 && camera.fov<=62)
+    assert.ok(camera.fov>=56 && camera.fov<=62)
+    // Check both extremes of each large dial in chassis space.
+    for(const [x,y,z] of [hubs.speedo,hubs.tacho]) {
+      for(const edge of [-.045,.045]) {
+        const point=new T.Vector3(-x,y-.54+edge,.065-z).project(camera)
+        assert.ok(Math.abs(point.x)<1 && point.y<0 && point.y>-.95)
+      }
+    }
   }
-  const vehicle={body:{linvel:()=>({y:2})},accel:10,turnLoad:8,slip:1}
   camera.follow(vehicle,1/60)
-  assert.ok(camera.position.z>.156 && camera.position.z<.158)
+  assert.ok(camera.position.z>rest.z && camera.position.z<rest.z+.002)
   for(let i=0;i<100;i++)camera.follow(vehicle,1/60)
-  assert.ok(camera.position.y>.63 && camera.position.z<.171)
+  assert.ok(camera.position.y>rest.y-.01 && camera.position.y<rest.y)
+  assert.ok(camera.position.z>rest.z+.013 && camera.position.z<rest.z+.015)
   assert.ok(Math.abs(camera.rotation.y)<.05)
 })

@@ -62,6 +62,73 @@ function snowSprite() {
   return filtered(new T.CanvasTexture(canvas))
 }
 
+// Draw all three depth bands together. World-space wind plus camera motion gives
+// parallax at driving speed without streaming thousands of positions every frame.
+function snowfall(scene,mobile,sprite,beams) {
+  const random=randomSequence(731)
+  const seeds=[],layers=[]
+  function layer(count,near,far,size,alpha) {
+    for(let i=0;i<count;i++) {
+      seeds.push(random(),random(),random())
+      layers.push(near,far,size*(.64+.72*random()),alpha*(.55+.45*random()))
+    }
+  }
+  layer(mobile?2200:4700,14,62,.086,.18) // dust
+  layer(mobile?950:2000,2.8,23,.078,.38) // falling snow
+  layer(mobile?64:108,.9,5.8,.115,.21) // defocused foreground
+  const geo=new T.BufferGeometry()
+  geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
+  geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
+  const uniforms={...beams,sprite:{value:sprite},elapsed:{value:0},pixels:{value:1}}
+  const snow=new T.Points(geo,new T.ShaderMaterial({
+    transparent:true,depthTest:true,depthWrite:false,uniforms,
+    vertexShader:`
+      attribute vec4 band;
+      uniform float elapsed, pixels;
+      uniform vec3 origin[2], aim[2];
+      uniform float outerCone, innerCone, reach, strength;
+      varying vec4 flake;
+      void main(){
+        float range=band.y;
+        vec3 volume=vec3(1.7*range,min(18.,range*.56),1.7*range);
+        vec3 forward=-vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
+        vec3 center=cameraPosition+forward*range*.36;
+        vec3 wind=vec3(1.5+position.y*1.8,-1.1-position.z*1.5,1.+position.x);
+        vec3 local=fract(position+(wind*elapsed-center)/volume+.5)-.5;
+        vec3 world=center+volume*local;
+        vec4 p=viewMatrix*vec4(world,1.);
+        float depth=-p.z;
+        float fade=smoothstep(band.x,band.x*1.65,depth)*(1.-smoothstep(.7*range,range,depth));
+        vec3 edge=abs(local);
+        fade*=1.-smoothstep(.40,.50,max(max(edge.x,edge.z),edge.y));
+        float beam=0.;
+        for(int i=0;i<2;i++){
+          vec3 ray=world-origin[i];
+          float cone=smoothstep(outerCone,innerCone,dot(normalize(ray),aim[i]));
+          beam=max(beam,cone*(1.-smoothstep(.35*reach,reach,length(ray))));
+        }
+        beam=min(1.,beam*strength);
+        flake=vec4(mix(vec3(.54,.69,1.),vec3(1.,.76,.48),beam),band.w*fade*(1.+beam*1.6));
+        gl_Position=projectionMatrix*p;
+        gl_PointSize=clamp(pixels*band.z/max(1.,depth),2.,max(2.,pixels*.055));
+      }`,
+    fragmentShader:`
+      uniform sampler2D sprite;
+      varying vec4 flake;
+      void main(){
+        float a=texture2D(sprite,gl_PointCoord).a;
+        gl_FragColor=vec4(flake.rgb,flake.a*a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  }))
+  snow.frustumCulled=false
+  snow.renderOrder=3
+  snow.onBeforeRender=renderer=>{uniforms.pixels.value=renderer.domElement.height}
+  scene.add(snow)
+  return uniforms.elapsed
+}
+
 function particles(scene,sprite,size,count) {
   const geo = new T.BufferGeometry()
   const attr = new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
@@ -92,48 +159,28 @@ function particles(scene,sprite,size,count) {
 }
 
 export class Weather {
-  constructor(scene,mobile) {
-    scene.background = new T.Color('#04060a')
-    scene.fog = new T.FogExp2('#04060a',.017)
-    scene.add(new T.HemisphereLight(0xa4c7ff,0x46556d,.05))
-    const moon = new T.DirectionalLight(0xaacfff,.095)
+  constructor(scene,mobile,beams) {
+    scene.background = new T.Color('#10192b')
+    scene.fog = new T.FogExp2('#10192b',.016)
+    scene.add(new T.HemisphereLight(0xa4c7ff,0x46556d,.14))
+    const moon = new T.DirectionalLight(0xaacfff,.14)
     moon.position.set(30,60,-40)
     scene.add(moon)
     this.sky=skyDome(scene)
     const sprite = snowSprite()
-    this.flakes=particles(scene,sprite,42,mobile?2300:5100)
+    this.elapsed=snowfall(scene,mobile,sprite,beams)
     this.powder=particles(scene,sprite,320,mobile?180:400)
     this.chunks=particles(scene,sprite,74,mobile?70:160)
     this.flows=[this.powder,this.chunks].map(group=>({
       group,cursor:0,pool:Array.from({length:group.count},()=>({v:new T.Vector3(),p:new T.Vector3(),life:0}))
     }))
-    this.drift=Float32Array.from({length:this.flakes.count},(_,i)=>1.45+Math.sin(i))
-    const a=this.flakes.attr
-    for(let i=0;i<a.count;i++) a.setXYZ(i,Math.random()*58-29,Math.random()*15-4,Math.random()*58-29)
+    this.heading=new T.Vector3()
   }
 
-  update(dt,car,vehicle,lights,camera) {
+  update(dt,car,vehicle,camera) {
     camera.getWorldPosition(this.sky.position)
-    const {attr:a,light} = this.flakes
-    const pos=car.position
-    const heading=new T.Vector3(0,0,-1).applyQuaternion(car.quaternion)
-    for(let i=0;i<a.count;i++){
-      let x=a.getX(i)-pos.x + dt*this.drift[i]
-      let y=a.getY(i)-pos.y - dt*(1.35+i%7*.22)
-      let z=a.getZ(i)-pos.z + dt*2.1
-      if(x>29)x-=58
-      if(x< -29)x+=58
-      if(z>29)z-=58
-      if(z< -29)z+=58
-      if(y< -2)y+=15
-      if(y>13)y-=15
-      const along=heading.x*x+heading.z*z
-      const spread = along*(lights===2 ? .34 : .5)
-      const beam = lights && along>1 && Math.abs(y)<spread*.65+1 && Math.abs(x*heading.z-z*heading.x)<spread+1
-      a.setXYZ(i,x+pos.x,y+pos.y,z+pos.z)
-      light.setX(i,(beam ? .88:.31)*Math.max(0,1-(x*x+z*z)/855)*(1-i%5*.12))
-    }
-    a.needsUpdate=light.needsUpdate=true
+    this.elapsed.value+=dt
+    const heading=this.heading.set(0,0,-1).applyQuaternion(car.quaternion)
     this.flows.forEach((flow,k)=>{
       const {pool,group} = flow
       for(const w of vehicle.wheels) {

@@ -57,7 +57,7 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
   })
   const composer=new EffectComposer(renderer,target)
   composer.addPass(new RenderPass(scene,camera))
-  const bloom=new UnrealBloomPass(new T.Vector2(target.width,target.height),.19,.32,hdr?1.24:.94)
+  const bloom=new UnrealBloomPass(new T.Vector2(target.width,target.height),.39,.54,.92)
   for(const rt of [bloom.renderTargetBright,...bloom.renderTargetsHorizontal,...bloom.renderTargetsVertical]) {
     rt.depthBuffer=false
     rt.texture.type=target.texture.type
