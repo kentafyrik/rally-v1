@@ -1,8 +1,8 @@
 import * as T from 'three'
 
 // Local chassis coordinates. The wheel centre is at (-.381, .331, -.227).
-const eye=new T.Vector3(-.372,.622,.142)
-const {clamp}=T.MathUtils
+const eye=new T.Vector3(-.372,.622,.17)
+const {clamp,smoothstep,degToRad}=T.MathUtils
 
 // Exact critically damped spring for a constant target over a frame.
 function spring(frequency) {
@@ -19,28 +19,43 @@ function spring(frequency) {
 
 export class CockpitCamera extends T.PerspectiveCamera {
   constructor() {
-    super(60,1,.035,310)
+    super(69,1,.035,310)
     this.heave=spring(16)
     this.surge=spring(11)
-    this.sway=spring(13)
-    this.look=spring(10)
+    this.sway=spring(12)
+    this.look=spring(13)
+    this.speedFov=spring(5)
+    this.widen=0
+    this.baseFov=this.fov
   }
 
   resize(aspect) {
     this.aspect=aspect
-    this.fov=aspect>=1 ? clamp(60-(aspect-16/9)*6,56,62) : 75
+    this.baseFov=aspect>=1 ? clamp(69-(aspect-16/9)*5,68,71) : 75
+    this.fov=this.baseFov+this.widen
     this.updateProjectionMatrix()
   }
 
   follow(vehicle,dt) {
     const surge=this.surge(clamp(vehicle.accel,-10,10),dt)
     const sway=this.sway(clamp(vehicle.turnLoad,-9,9),dt)
-    const look=this.look(clamp(vehicle.slip,-.5,.5),dt)
-    const heave=this.heave(clamp(-vehicle.body.linvel().y*.008,-.009,.009),dt)
+    // Follow the direction of travel, including countersteer, but never
+    // swing the driver's gaze across the cabin when reversing or spinning.
+    const moving=smoothstep(vehicle.forwardSpeed,2,10)
+    const slip=vehicle.slip*smoothstep(Math.abs(vehicle.slip),.025,.13)
+    const look=this.look(moving*clamp(slip*.94,-.54,.54),dt)
+    const heave=this.heave(clamp(-vehicle.body.linvel().y*.009,-.015,.015),dt)
     this.position.copy(eye)
-    this.position.x-=sway*.0013
+    this.position.x-=sway*.008
     this.position.y+=heave
-    this.position.z+=surge*.0014
-    this.rotation.set(-.17+surge*.0013,-.09*look,.0012*sway,'YXZ')
+    this.position.z+=surge*.0048
+    this.rotation.set(-.17+surge*.0028,-look,degToRad(.66)*sway,'YXZ')
+
+    const widen=this.speedFov(3*smoothstep(vehicle.forwardSpeed,6,34),dt)
+    if(Math.abs(widen-this.widen)>.005) {
+      this.widen=widen
+      this.fov=this.baseFov+widen
+      this.updateProjectionMatrix()
+    }
   }
 }

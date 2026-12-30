@@ -313,13 +313,13 @@ test('lamp trigger ignores slow contact then brakes once, goes dark and falls th
 
 test('landscape cockpit has bounded FOV and damped eye motion',()=>{
   const camera=new CockpitCamera()
-  const vehicle={body:{linvel:()=>({y:2})},accel:10,turnLoad:8,slip:1}
+  const vehicle={body:{linvel:()=>({y:2})},accel:10,turnLoad:8,slip:1,forwardSpeed:0}
   camera.follow(vehicle,0)
   const rest=camera.position.clone()
   camera.updateMatrixWorld()
   for(const aspect of [1.4,16/9,844/390,2.5]) {
     camera.resize(aspect)
-    assert.ok(camera.fov>=56 && camera.fov<=62)
+    assert.ok(camera.fov>=68 && camera.fov<=71)
     // Check both extremes of each large dial in chassis space.
     for(const [x,y,z] of [hubs.speedo,hubs.tacho]) {
       for(const edge of [-.045,.045]) {
@@ -331,7 +331,57 @@ test('landscape cockpit has bounded FOV and damped eye motion',()=>{
   camera.follow(vehicle,1/60)
   assert.ok(camera.position.z>rest.z && camera.position.z<rest.z+.002)
   for(let i=0;i<100;i++)camera.follow(vehicle,1/60)
-  assert.ok(camera.position.y>rest.y-.01 && camera.position.y<rest.y)
-  assert.ok(camera.position.z>rest.z+.013 && camera.position.z<rest.z+.015)
+  assert.ok(camera.position.y>rest.y-.016 && camera.position.y<rest.y)
+  assert.ok(camera.position.z>rest.z+.047 && camera.position.z<rest.z+.049)
   assert.ok(Math.abs(camera.rotation.y)<.05)
+})
+
+test('look follows sideslip at speed and recentres in reverse with bounded roll and FOV',()=>{
+  const vehicle={body:{linvel:()=>({y:0})},accel:-10,turnLoad:10,slip:.95,forwardSpeed:36}
+  const run=fps=>{
+    const camera=new CockpitCamera()
+    camera.resize(16/9)
+    for(let i=0;i<fps;i++)camera.follow(vehicle,1/fps)
+    return camera
+  }
+  const a=run(30),b=run(120)
+  assert.ok(a.position.distanceTo(b.position)<1e-6)
+  assert.ok(Math.abs(a.rotation.y-b.rotation.y)<1e-6)
+  assert.ok(a.rotation.y<-.5 && a.rotation.y>=-.54)
+  assert.ok(a.rotation.z>.08 && a.rotation.z<.11)
+  assert.ok(a.fov>71 && a.fov<=72)
+  vehicle.slip=-.95
+  assert.ok(run(60).rotation.y>.5)
+  vehicle.forwardSpeed=-8
+  for(let i=0;i<120;i++)a.follow(vehicle,1/60)
+  assert.ok(Math.abs(a.rotation.y)<.001)
+  assert.ok(Math.abs(a.fov-69)<.01)
+})
+
+test('spray rises from real tyre contacts, lingers in world space and decays within a fixed pool',async()=>{
+  const { SnowTrail }=await import('../src/world/SnowTrail.js')
+  const car=new T.Group()
+  const wheel={mount:{x:.75},point:new T.Vector3(1,0,0),spray:0,snowDepth:.5,omega:38,slipAngle:.2}
+  const vehicle={wheels:[wheel],forwardSpeed:14}
+  const trail=new SnowTrail(true,{},{}), geo=trail.geometry
+  const step=()=>trail.update(1/60,car,vehicle)
+  for(let i=0;i<60;i++)step()
+  assert.equal(geo.instanceCount,0)
+  wheel.spray=1
+  for(let i=0;i<60;i++)step()
+  assert.ok(geo.instanceCount>10)
+  assert.ok(geo.attributes.centre.getY(0)>.5)
+  const radius=geo.attributes.shape.getX(0)
+  wheel.spray=0
+  car.position.z=-90
+  for(let i=0;i<24;i++)step()
+  assert.ok(Math.abs(geo.attributes.centre.getZ(0))<20)
+  assert.ok(geo.attributes.shape.getX(0)>radius)
+  for(let i=0;i<180;i++)step()
+  assert.equal(geo.instanceCount,0)
+  wheel.spray=1
+  vehicle.wheels=Array(4).fill(wheel)
+  for(let i=0;i<300;i++)step()
+  assert.ok(geo.instanceCount>60 && geo.instanceCount<=geo.attributes.centre.count)
+  assert.ok(geo.attributes.shape.array.every(Number.isFinite))
 })

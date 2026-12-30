@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { filtered, noiseField, randomSequence, snowSprite } from './textures.js'
+import { SnowTrail } from './SnowTrail.js'
 
 function skyDome(scene) {
   const n = noiseField(129), random = randomSequence(654)
@@ -56,18 +57,21 @@ function snowfall(scene,mobile,sprite,beams,lighting) {
       layers.push(near,far,size*(.64+.72*random()),alpha*(.55+.45*random()))
     }
   }
-  layer(mobile?2200:4700,14,62,.086,.15) // dust
-  layer(mobile?950:2000,2.8,23,.072,.23) // falling snow
-  layer(mobile?64:108,.9,5.8,.09,.12) // defocused foreground
+  layer(mobile?2200:4700,14,62,.10,.22) // dust
+  layer(mobile?950:2000,2.8,23,.076,.28) // falling snow
+  layer(mobile?64:108,1.05,5.8,.085,.14) // defocused foreground
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
-  const uniforms={...beams,...lighting,sprite:{value:sprite},elapsed:{value:0},pixels:{value:1}}
+  const uniforms={...beams,...lighting,sprite:{value:sprite},elapsed:{value:0},pixels:{value:1},
+    lastView:{value:new T.Matrix4()},frameTime:{value:0}}
   const snow=new T.Points(geo,new T.ShaderMaterial({
     transparent:true,depthTest:true,depthWrite:false,uniforms,
     vertexShader:`
       attribute vec4 band;
-      uniform float elapsed, pixels;
+      uniform float elapsed, pixels, frameTime;
+      uniform mat4 lastView;
+      varying vec3 streak;
       uniform vec3 origin[2], aim[2];
       uniform vec3 beamColor, lampPosition[5], lampColor[5];
       uniform float outerCone, innerCone, reach, strength;
@@ -85,6 +89,11 @@ function snowfall(scene,mobile,sprite,beams,lighting) {
         float fade=smoothstep(band.x,band.x*1.65,depth)*(1.-smoothstep(.7*range,range,depth));
         vec3 edge=abs(local);
         fade*=1.-smoothstep(.40,.50,max(max(edge.x,edge.z),edge.y));
+        if(fade<=0.){
+          gl_Position=vec4(2.,2.,2.,1.);
+          gl_PointSize=1.;
+          return;
+        }
         float beam=0.;
         for(int i=0;i<2;i++){
           vec3 ray=world-origin[i];
@@ -100,13 +109,27 @@ function snowfall(scene,mobile,sprite,beams,lighting) {
         }
         flake=vec4(light,band.w*fade*(1.+beam*.55));
         gl_Position=projectionMatrix*p;
-        gl_PointSize=clamp(pixels*band.z/max(1.,depth),2.,max(2.,pixels*.035));
+        float width=clamp(pixels*band.z/depth,2.,max(2.,pixels*.031));
+        // Reproject the same flake, including wind and head rotation. A fixed
+        // shutter interval keeps streak length independent of frame rate.
+        vec3 old=(lastView*vec4(world-wind*frameTime,1.)).xyz;
+        vec2 motion=p.xy/depth-old.xy/max(.1,-old.z);
+        float dist=length(motion);
+        float trail=frameTime>0. ? dist*.5*pixels*projectionMatrix[1][1]*.014/frameTime : 0.;
+        trail=min(trail,min(pixels*.046,width*7.));
+        gl_PointSize=width+trail;
+        streak=vec3(dist>.00001?motion/dist:vec2(1.,0.),gl_PointSize/width);
+        flake.a*=inversesqrt(1.+.34*trail/width);
       }`,
     fragmentShader:`
       uniform sampler2D sprite;
       varying vec4 flake;
+      varying vec3 streak;
       void main(){
-        float a=flake.a*texture2D(sprite,gl_PointCoord).a;
+        vec2 q=(gl_PointCoord-.5)*vec2(2.,-2.)*streak.z;
+        vec2 uv=vec2(dot(q,streak.xy),dot(q,vec2(-streak.y,streak.x)));
+        uv.x-=clamp(uv.x,1.-streak.z,streak.z-1.);
+        float a=flake.a*texture2D(sprite,.5+.5*uv).a;
         #ifdef TONE_MAPPING
           a=min(.48,a*2.6);
         #endif
@@ -119,36 +142,7 @@ function snowfall(scene,mobile,sprite,beams,lighting) {
   snow.renderOrder=3
   snow.onBeforeRender=renderer=>{uniforms.pixels.value=renderer.domElement.height}
   scene.add(snow)
-  return uniforms.elapsed
-}
-
-function particles(scene,sprite,size,count) {
-  const geo = new T.BufferGeometry()
-  const attr = new T.BufferAttribute(new Float32Array(count*3),3).setUsage(T.DynamicDrawUsage)
-  geo.setAttribute('position',attr)
-  const light = new T.BufferAttribute(new Float32Array(count),1).setUsage(T.DynamicDrawUsage)
-  geo.setAttribute('light',light)
-  const points = new T.Points(geo,new T.ShaderMaterial({
-    transparent:true, depthWrite:false,
-    uniforms:{size:{value:size},sprite:{value:sprite}},
-    vertexShader:`attribute float light; varying float opacity; uniform float size;
-    void main(){
-      vec4 p=modelViewMatrix*vec4(position,1.);
-      gl_Position=projectionMatrix*p;
-      opacity=light*smoothstep(.5,2.,-p.z);
-      gl_PointSize=clamp(size/max(1.,-p.z),1.,size*.36);
-    }`,
-    fragmentShader:`varying float opacity; uniform sampler2D sprite;
-    void main(){
-      float alpha=texture2D(sprite,gl_PointCoord).a;
-      gl_FragColor=vec4(.84,.91,1.,opacity*alpha);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`
-  }))
-  points.frustumCulled=false
-  scene.add(points)
-  return {attr,light,count,geo}
+  return uniforms
 }
 
 export class Weather {
@@ -161,44 +155,22 @@ export class Weather {
     scene.add(moon)
     this.sky=skyDome(scene)
     const sprite = filtered(new T.CanvasTexture(snowSprite()))
-    this.elapsed=snowfall(scene,mobile,sprite,beams,lighting)
-    this.powder=particles(scene,sprite,320,mobile?180:400)
-    this.chunks=particles(scene,sprite,74,mobile?70:160)
-    this.flows=[this.powder,this.chunks].map(group=>({
-      group,cursor:0,pool:Array.from({length:group.count},()=>({v:new T.Vector3(),p:new T.Vector3(),life:0}))
-    }))
-    this.heading=new T.Vector3()
+    this.snow=snowfall(scene,mobile,sprite,beams,lighting)
+    this.trail=new SnowTrail(mobile,beams,lighting)
+    scene.add(this.trail)
+    this.previousView=new T.Matrix4()
+    this.previousEye=new T.Vector3()
   }
 
   update(dt,car,vehicle,camera) {
     camera.getWorldPosition(this.sky.position)
-    this.elapsed.value+=dt
-    const heading=this.heading.set(0,0,-1).applyQuaternion(car.quaternion)
-    this.flows.forEach((flow,k)=>{
-      const {pool,group} = flow
-      for(const w of vehicle.wheels) {
-        const count = w.spray*dt*(k?52:130)
-        for(let i=Math.random(); i<count; i++) {
-          const flake = pool[flow.cursor++%pool.length]
-          // Eject powder at the visible surface, above the tyre contact patch.
-          flake.p.copy(w.point)
-          flake.p.y+=w.snowDepth
-          flake.v.set(Math.random()*4-2,Math.random()*(k?5:2.2)+.6+w.snowDepth,Math.random()*4-2)
-            .addScaledVector(heading,-Math.sign(w.omega)*Math.random()*(3+4*w.spray))
-          flake.life=1
-        }
-      }
-      let used=0
-      for(const f of pool) {
-        if(f.life<=0)continue
-        f.life=Math.max(0,f.life-dt*(k?1.2:.92))
-        f.p.addScaledVector(f.v,dt)
-        f.v.y-=dt*(k?9.81:2.25)
-        group.attr.setXYZ(used,f.p.x,f.p.y,f.p.z)
-        group.light.setX(used++,f.life*(k ? .88:.28))
-      }
-      group.attr.needsUpdate=group.light.needsUpdate=true
-      group.geo.setDrawRange(0,used)
-    })
+    this.snow.elapsed.value+=dt
+    // Suppress camera streaks across a reset or a respawn.
+    const continuous=dt>0 && this.sky.position.distanceToSquared(this.previousEye)<64
+    this.snow.frameTime.value=continuous?dt:0
+    this.snow.lastView.value.copy(continuous?this.previousView:camera.matrixWorldInverse)
+    this.previousEye.copy(this.sky.position)
+    this.previousView.copy(camera.matrixWorldInverse)
+    this.trail.update(dt,car,vehicle)
   }
 }
