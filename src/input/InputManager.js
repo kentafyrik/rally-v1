@@ -269,14 +269,16 @@ export class InputManager {
     const pressed=(...codes)=>+codes.some(c=>this.keys.has(c))
     const keySteer=pressed('KeyD','ArrowRight')-pressed('KeyA','ArrowLeft')
     const keyGas=pressed('KeyW','ArrowUp')
+    const padGas=read(pad,cfg.gas)
     const axis=read(pad,cfg.steer)
     const direct=!!pad&&!!cfg.steer&&!keySteer&&!this.touch.steer
     const analog=Math.sign(axis)*Math.max(0,(Math.abs(axis)-cfg.dead)/(1-cfg.dead))
     return {
       steer:direct?analog:(keySteer||this.touch.steer),
       direct,
-      gas:Math.max(keyGas,this.touch.gas,read(pad,cfg.gas)),
+      gas:Math.max(keyGas,this.touch.gas,padGas),
       digitalGas:!!keyGas,
+      touchGas:!keyGas && this.touch.gas>padGas,
       brake:Math.max(pressed('KeyS','ArrowDown'),this.touch.brake,read(pad,cfg.brake)),
       hand:Math.max(pressed('Space'),this.touch.hand,read(pad,cfg.hand))
     }

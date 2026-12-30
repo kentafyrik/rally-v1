@@ -1,6 +1,6 @@
 import * as T from 'three'
 
-// Local chassis coordinates. The wheel centre is at (-.381, .331, -.227).
+// Local chassis coordinates. The wheel centre is at (-.381, .3534, -.227).
 const eye=new T.Vector3(-.337,.622,.255)
 const {clamp,smoothstep,degToRad}=T.MathUtils
 
@@ -41,8 +41,12 @@ export class CockpitCamera extends T.PerspectiveCamera {
     const sway=this.sway(clamp(vehicle.turnLoad,-9,9),dt)
     // Follow the direction of travel, including countersteer, but never
     // swing the driver's gaze across the cabin when reversing or spinning.
-    const moving=smoothstep(vehicle.forwardSpeed,2,10)
-    const slip=vehicle.slip*smoothstep(Math.abs(vehicle.slip),.025,.13)
+    // Preserve the sense of speed when the tail swings out. Looking 65 ms
+    // ahead compensates part of the delay of the filtered slip angle.
+    const speed=vehicle.speed ?? Math.max(0,vehicle.forwardSpeed)
+    const moving=smoothstep(speed,2,10)*smoothstep(vehicle.forwardSpeed,-1,3)
+    const lead=clamp((vehicle.slipRate ?? 0)*.065,-.085,.085)
+    const slip=(vehicle.slip+lead)*smoothstep(Math.abs(vehicle.slip),.025,.13)
     const look=this.look(moving*clamp(slip*1.08,-.54,.54),dt)
     const heave=this.heave(clamp(-vehicle.body.linvel().y*.009,-.015,.015),dt)
     this.position.copy(eye)
@@ -51,7 +55,7 @@ export class CockpitCamera extends T.PerspectiveCamera {
     this.position.z+=surge*.0048
     this.rotation.set(-.17+surge*.004,-look,degToRad(.66)*sway,'YXZ')
 
-    const widen=this.speedFov(3*smoothstep(vehicle.forwardSpeed,6,34),dt)
+    const widen=this.speedFov(3*smoothstep(speed,6,34),dt)
     if(Math.abs(widen-this.widen)>.005) {
       this.widen=widen
       this.fov=this.baseFov+widen

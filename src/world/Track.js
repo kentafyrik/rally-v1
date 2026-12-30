@@ -103,11 +103,11 @@ export class Track {
     }
     const road = [1.7,3.3,bankStart]
     const extent = 19
-    const half = [...road,5,5.4,5.8,6.15,bankCrest,6.8,7.15,bankEdge,9,12,extent]
+    const half = [.76,1.68,bankStart,4.89,5.16,5.45,5.79,6.12,bankCrest,6.8,7.15,bankEdge,9,12,extent]
     const symmetric = xs => [...xs.map(x=>-x).reverse(),0,...xs]
     const offsets = symmetric(half)
     const groundOffsets = symmetric([...road,extent])
-    const positions = [], ground = [], uv = [], bends = [], colors = []
+    const positions = [], ground = [], uv = [], profile = [], colors = []
     const stride = offsets.length
     let distance=0
     for (let i=0; i<=this.count; i++) {
@@ -118,26 +118,40 @@ export class Track {
         const y = s.p.y + (Math.abs(x)<bankStart ? roadTexture(s.i,x) : 0)
         ground.push(s.p.x+s.right.x*x,y,s.p.z+s.right.z*x)
       }
+      // Move both ruts together on the racing line. The rigid base remains
+      // beneath the thin layer of compressed snow and soft roadside berms.
+      const j=s.i
+      const centre=1.26*s.bend+.23*Math.sin(j*.187)+.09*Math.sin(j*.64)
       offsets.forEach(x=>{
         const side = Math.sign(x)
         const edge = Math.abs(x)
         const shoulder = T.MathUtils.smoothstep(edge,bankStart,bankCrest)
         const back = T.MathUtils.smoothstep(edge,bankCrest,bankEdge)
-        const ripple = Math.sin(s.i*.19+side)*.035 + Math.sin(s.i*.73+x)*.019
-        const mound = powderDepth(edge,shoulder) + shoulder*ripple
-        const v = s.p.clone().addScaledVector(s.right,x + (shoulder-back)*.1*Math.cos(s.i*.23+side))
-        v.y += mound + roadTexture(s.i,x)
+        const toe=T.MathUtils.smoothstep(edge,bankStart,5.64)
+        const lip=toe*(1-T.MathUtils.smoothstep(edge,5.75,bankCrest))
+        const height=.19*Math.sin(.34*j+side)+.12*Math.sin(.86*j+3*side)
+          +.085*Math.sin(1.92*j+side*4+x*6)
+        const ripple=.046*Math.sin(j*.19+side)+.022*Math.sin(j*.73+x)
+        const shelf=lip*(.24+height)
+        const drift=.31*Math.sin(.14*j+side)+.22*Math.sin(.54*j+side*4)
+        const lane=edge<bankStart ? centre : 0
+        const shift=side*drift*T.MathUtils.smoothstep(edge,1.68,bankStart)*(1-shoulder)
+        const across=x+lane+shift
+        const cut=edge===.76 ? -.024-.008*Math.sin(.64*j+x) : 0
+        const v=s.p.clone().addScaledVector(s.right,across)
+        v.y+=powderDepth(edge,shoulder)+shelf+shoulder*ripple+roadTexture(j,x)+cut
         positions.push(v.x,v.y,v.z)
         uv.push(.5+x/(2*bankStart),distance)
-        bends.push(s.bend)
-        const shade = 1 - .56*T.MathUtils.smoothstep(Math.abs(x),6,10) - shoulder*.8*Math.abs(ripple)
+        profile.push(across,centre)
+        const shade=1-.52*T.MathUtils.smoothstep(edge,6,10)
+          -.19*toe*(1-shoulder)-.10*(1-toe)*T.MathUtils.smoothstep(edge,3.7,bankStart)
         colors.push(shade,shade,shade)
       })
     }
     const geo = new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))
     geo.setAttribute('color',new T.Float32BufferAttribute(colors,3))
-    geo.setAttribute('bend',new T.Float32BufferAttribute(bends,1))
+    geo.setAttribute('profile',new T.Float32BufferAttribute(profile,2))
     geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     geo.setIndex(new T.BufferAttribute(stripIndices(this.count,stride),1))
     geo.computeVertexNormals()

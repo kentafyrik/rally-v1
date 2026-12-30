@@ -48,16 +48,12 @@ function reflective(material,beams) {
   return material
 }
 
-function lampMaterial(a,glass) {
-  const prefix=glass?'Glass_':'Flashlight_'
+function lampMaterial(glass) {
   const material=new T.MeshStandardMaterial({
-    transparent:glass,opacity:glass ? .78:1,depthWrite:!glass,
+    transparent:glass,opacity:glass ? .83:1,depthWrite:!glass,
     side:glass?T.DoubleSide:T.FrontSide,
-    map:a[prefix+'BaseColor'],roughnessMap:a[prefix+'Roughness'],
-    metalnessMap:a[prefix+'Metallic'],metalness:1,
-    normalMap:glass?null:a.Flashlight_Normal,
-    emissive:glass?0xffffff:0,emissiveMap:glass?a.Glass_Emissive:null,
-    emissiveIntensity:glass?5.8:0
+    color:glass?0xffefd2:0x56606a,metalness:glass?0:.46,roughness:glass?.32:.67,
+    emissive:glass?0xffffff:0,emissiveIntensity:glass?4.2:0
   })
   // Instance colour normally affects the albedo only, not the bulb filament.
   if(glass)material.onBeforeCompile=shader=>{
@@ -140,12 +136,12 @@ export class Roadside {
       if(!node.isMesh)return
       const glass=node.name.startsWith('Glass_')
       if(glass) {
-        instance(node.geometry,lampMaterial(assets,true),this.lamps,true)
-        const unlit=lampMaterial(assets,true)
+        instance(node.geometry,lampMaterial(true),this.lamps,true)
+        const unlit=lampMaterial(true)
         unlit.emissiveIntensity=0
         instance(node.geometry,unlit,this.lamps,false)
       } else {
-        instance(node.geometry,lampMaterial(assets,false),this.lamps)
+        instance(node.geometry,lampMaterial(false),this.lamps)
       }
     })
     this.halos=new Glow(this.lamps.length,0xffffff,.28)

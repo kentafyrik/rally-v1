@@ -69,7 +69,7 @@ export class VehiclePhysics {
     this.body.setLinvel(zero,true)
     this.body.setAngvel(zero,true)
     Object.assign(this,{gear:1,rpm:950,shift:0,steer:0,steerRate:0,speed:0,forwardSpeed:0,align:0,
-      throttle:0,hand:0,turnLoad:0,slip:0,accel:0,reverseTime:0,bank:0,brake:0})
+      throttle:0,hand:0,turnLoad:0,slip:0,slipRate:0,accel:0,reverseTime:0,bank:0,brake:0})
     for (const w of this.wheels) Object.assign(w,{omega:0,spin:0,length:.32,snowDepth:0,spray:0,slipRatio:0,slipAngle:0,traction:1})
   }
 
@@ -81,20 +81,24 @@ export class VehiclePhysics {
     }
     // At the front axle the yaw velocity can oppose sideslip. Caster turns
     // the free rack towards the local rolling direction, not the car's yaw.
-    const moving=smoothstep(speed,3,11)
+    // The wheel mustn't suddenly gain parking lock when the same road
+    // speed is mostly lateral. Leave full lock available in reverse.
+    const roadSpeed=speed>0 ? Math.hypot(speed,lateralSpeed) : speed
+    const moving=smoothstep(roadSpeed,3,11)
     const drift=moving*smoothstep(Math.abs(beta),.035,.24)
     const frontAngle=Math.atan2(lateralSpeed-1.26*this.body.angvel().y,Math.max(4,speed))
     const caster=clamp(frontAngle,-.43,.43)*drift
-    const lock=.055+.52/(1+(speed/9)**2)
+    const lock=.055+.52/(1+(roadSpeed/9)**2)
     const command=input.steer
     const catching=smoothstep(command*caster,0,.09)
-    const target=clamp(command*lock+caster*(.36+.32*catching-.23*Math.abs(command))
+    const target=clamp(command*lock+caster*(.36+.44*catching-.23*Math.abs(command))
       +this.align*.017*moving,-.575,.575)
 
     // Integrate the column as a sprung mass at the fixed physics step.
     // The rim builds speed as it unwinds and settles softly past centre.
-    const frequency=11+(command ? -1:1)*moving+6*drift+4*catching
-    const damping=command ? .86 : .72+.17*drift
+    const effort=Math.abs(command)
+    const frequency=11+(1-2*effort)*moving+6*drift+4*catching
+    const damping=.69+.17*effort+.17*drift*(1-effort)
     const torque=frequency*frequency*(target-this.steer)-2*damping*frequency*this.steerRate
     this.steerRate=clamp(this.steerRate+dt*torque,-2.6,2.6)
     this.steer=clamp(this.steer+dt*this.steerRate,-.575,.575)
@@ -109,18 +113,25 @@ export class VehiclePhysics {
     if (this.gear<0 && input.gas>.1 && speed>-.45) this.gear = 1
     const reverse = this.gear<0
     let gas = reverse ? input.brake : input.gas
-    // Meter the on/off key like a pedal. Feed forward the torque needed
-    // on packed snow and trim it from measured spin. Let the rear step
-    // out under lateral load. Analogue pedals keep their full range.
-    if(input.digitalGas && !reverse && gas && this.gear<=3) {
+    // Limit launch spin on keyboard and touch, leaving hardware pedals raw.
+    // The slider always sets an upper bound, even as the car starts sliding.
+    if((input.digitalGas || input.touchGas) && !reverse && gas && this.gear<=3) {
       const slip=.5*(this.rear[0].slipRatio+this.rear[1].slipRatio)
       const load=smoothstep(Math.abs(this.turnLoad),2,6)*smoothstep(speed,5,13)
-      const allowSpin=Math.max(load,smoothstep(Math.abs(this.slip),.035,.16),
+      // A brief steering tap should settle on its own. Carry a committed
+      // slide on power, but let opposite lock take some drive off the rear.
+      const corner=load*smoothstep(Math.abs(input.steer),.08,.45)
+      const drift=smoothstep(Math.abs(this.slip),.16,.40)
+      const catchInput=smoothstep(input.steer*this.slip,.05,.26)
+      const allowSpin=Math.max(Math.max(corner,drift)*(1-.7*catchInput),
         smoothstep(this.bank,.05,.55),this.hand)
       const torque=engineTorque(this.rpm)
       const pedal=1870/(torque*ratios[this.gear-1]*finalDrive*.9)
       const launch=clamp(pedal+.72*(.16-slip),.07,1)
-      gas=launch+(1-launch)*allowSpin
+      // A soft knee keeps the middle of the slider useful even when
+      // there's only enough bite for a fraction of the engine torque.
+      const metered=Math.min(gas,launch*(1-(1-gas)**5))
+      gas=metered+(gas-metered)*allowSpin
     }
     this.brake = reverse ? input.gas : input.brake
     const wheelSpeed = (Math.abs(this.rear[0].omega)+Math.abs(this.rear[1].omega))*.5
@@ -176,6 +187,7 @@ export class VehiclePhysics {
     // Viscous limited-slip coupling transfers torque from the faster rear
     // wheel to its partner without changing net torque at the axle.
     const transfer = clamp((this.rear[1].omega-this.rear[0].omega)*65,-500,500)
+    this.slipRate = (beta-this.slip)*9
     this.slip = damp(this.slip,beta,9,dt)
     const counter = smoothstep(this.steer*Math.sign(beta),0,.1)*smoothstep(Math.abs(beta),.04,.24)
     const autoHold = Math.abs(speed)<.35 && this.throttle<.015 && !input.gas && !input.brake
@@ -221,9 +233,9 @@ export class VehiclePhysics {
       const usage = Math.tanh(11*w.slipRatio)
       const power = w.front ? 0 : this.throttle*smoothstep(Math.abs(w.slipRatio),.06,.42)
       const available = Math.sqrt(1-.48*usage*usage) * (1-.35*power)*(1-.34*hand)
-      // A sheared patch of snow takes time to pack down again after
-      // lifting off. Feeding in opposite lock accelerates that recovery.
-      const targetGrip = Math.min(1,available+(w.front ? 0 : counter*.18))
+      // Regain bite progressively after lifting. Countersteer can't pack
+      // the surface while the rear tyres are still spinning under power.
+      const targetGrip = Math.min(1,available+(w.front ? 0 : counter*.12*(1-power)))
       w.traction = w.front ? targetGrip : damp(w.traction,targetGrip,
         targetGrip<w.traction ? 24:8+counter*8,dt)
       const grip = load*(w.front ? .9:.96)*(1-.48*snow)*w.traction
@@ -268,12 +280,16 @@ export class VehiclePhysics {
       const roll = 12000*right.y - 4200*forward.dot(angular)
       b.applyTorqueImpulse(forward.multiplyScalar(roll*bank*dt),true)
     }
-    // Align the nose with travel progressively as sideslip grows. Keep yaw
-    // damping through handbrake release and let countersteer restore rear bite.
+    // Let the tail carry momentum on throttle. As the driver lifts or the
+    // car approaches broadside, restore alignment before it spins through.
     const yaw = angular.y
     const slide = smoothstep(Math.abs(beta),.08,.55)
-    const trail = (3200+12500*slide+4500*counter)*beta*smoothstep(speed,2,9)
-    const damping = 1350+3400*slide+1200*counter
+    const carry = smoothstep(Math.max(this.throttle,.65*this.hand),.1,.95)
+      *smoothstep(Math.abs(beta),.08,.27)*(1-smoothstep(Math.abs(beta),.95,1.32))
+    const travel = smoothstep(this.speed,2,9)*smoothstep(speed,-3,2)
+    const trail = (3200+12500*slide+4500*counter)*(1-.87*carry)*beta*travel
+    const unwinding = smoothstep(-yaw*beta,0,.3)
+    const damping = 1350+3400*slide*(1-.55*carry)+1200*counter+2000*unwinding
     if (contacts.length>=2) b.applyTorqueImpulse(new V(0,-(yaw*damping+trail)*dt,0),true)
     b.applyImpulse(velocity.multiplyScalar(-dt*(.48*this.speed+3)),true)
     this.world.step()

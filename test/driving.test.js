@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import RAPIER from '@dimforge/rapier3d-compat'
+import { CockpitCamera } from '../src/vehicle/CockpitCamera.js'
 import { Forest } from '../src/world/Forest.js'
 import { Track, bankStart, bankCrest, bankEdge } from '../src/world/Track.js'
 import { VehiclePhysics, fixedStep } from '../src/vehicle/VehiclePhysics.js'
@@ -87,6 +88,38 @@ test('a held accelerator key launches cleanly and still breaks rear grip in a tu
   drive(car,.65,{...pedal,steer:1})
   assert.ok(car.rear.every(w=>w.slipRatio>.25))
   assert.ok(car.slip<-.045)
+})
+
+test('mobile launches match the keyboard at full travel and still meter part throttle',()=>{
+  function launch(start,end=start,source='touchGas'){
+    car.reset(0)
+    drive(car,.5)
+    drive(car,2.3,{[source]:true,gas:start})
+    drive(car,3.7,{[source]:true,gas:end})
+    return -car.body.translation().z
+  }
+  const full=launch(1)
+  assert.ok(car.rear.every(w=>Math.abs(w.slipRatio)<.25))
+  assert.equal(car.gear,2)
+  assert.ok(full>55 && full<64)
+  assert.ok(Math.abs(full-launch(1,1,'digitalGas'))<.1)
+  const ramp=launch(.33,.8)
+  assert.ok(ramp>50 && ramp<full)
+  assert.ok(launch(.23)<ramp-10)
+})
+
+test('driver gaze leads the growing slide and settles earlier as grip returns',()=>{
+  function look(slipRate,forwardSpeed=20){
+    const camera=new CockpitCamera()
+    const car={speed:25,forwardSpeed,slip:.2,slipRate,turnLoad:0,accel:0,body:{linvel:()=>({y:0})}}
+    for(let i=0;i<45;i++)camera.follow(car,1/60)
+    return {angle:-camera.rotation.y,fov:camera.fov}
+  }
+  const steady=look(0)
+  assert.ok(look(1).angle>steady.angle+.04)
+  assert.ok(look(-1).angle<steady.angle-.04)
+  assert.ok(Math.abs(look(1,4).fov-steady.fov)<.01)
+  assert.equal(Math.abs(look(1,-3).angle),0)
 })
 
 function placeOnStraight(x,angle=0,kmh=0) {

@@ -6,32 +6,33 @@ export const graphicsProfile = ua => /iPhone|iPad|iPod|Android/i.test(ua) ? 'mob
 
 export async function loadAssets(profile,anisotropy) {
   const base = import.meta.env.BASE_URL+'assets/'+profile+'/'
-  const models = new GLTFLoader().setPath(base)
-  const textures = new T.TextureLoader().setPath(base)
+  const winter=import.meta.env.BASE_URL+'winter/'
+  const models = new GLTFLoader()
+  const textures = new T.TextureLoader()
   const result = {}
-  async function texture(file,srgb,repeat) {
-    const map = filtered(await textures.loadAsync(file),anisotropy)
-    map.colorSpace=srgb ? T.SRGBColorSpace : T.NoColorSpace
-    if (repeat) map.wrapS=map.wrapT=T.RepeatWrapping
-    else map.flipY=false // glTF UVs on the lamp
+  async function texture(path) {
+    const map = filtered(await textures.loadAsync(path),anisotropy)
+    map.colorSpace=T.NoColorSpace
+    map.wrapS=map.wrapT=T.RepeatWrapping
     return map
   }
-  const surfaces = ['Snow010A','aerial_beach_03','Ice003','Ground103','snow_02']
-  const maps = ['Flashlight_BaseColor','Flashlight_Normal','Flashlight_Metallic','Flashlight_Roughness',
-    'Glass_BaseColor','Glass_Emissive','Glass_Metallic','Glass_Roughness']
-  const modelNames=['bmw','fir','signs','lantern']
+  const modelNames=['bmw','fir','signs','lantern','thicket','driver','wheel']
   await Promise.all([
+    textures.loadAsync(winter+'crowns.png').then(tex=>{
+      tex.colorSpace=T.SRGBColorSpace
+      result.crowns=filtered(tex,anisotropy)
+    }),
     ...modelNames.map(async name=>{
-      const file=name+'.glb'+(profile==='mobile' && (name==='fir'||name==='bmw')?'?v=2':'')
-      result[name]=(await models.loadAsync(file)).scene
+      const dir=['bmw','fir','signs'].includes(name) ? base : winter
+      result[name]=(await models.loadAsync(dir+name+'.glb')).scene
     }),
-    ...surfaces.map(async name=>{
-      const [color,normal]=await Promise.all([texture(name+'.jpg',true,true),texture(name+'_nor.png',false,true)])
-      result[name]={color,normal}
+    ...['powder','banks','packed','ruts'].map(async name=>{
+      result[name]=await texture(winter+'road/'+name+'.png')
     }),
-    ...maps.map(async name=>{
-      result[name]=await texture(name+'.png',/BaseColor|Emissive/.test(name),false)
-    })
+    ...['dash','leather'].map(async name=>{
+      result[name]=await texture(winter+name+'.webp')
+    }),
+    texture(base+'Ice003_nor.png').then(normal=>{result.Ice003={normal}})
   ])
   const seen=new Set()
   for(const name of modelNames)result[name].traverse(node=>{

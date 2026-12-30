@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import RAPIER from '@dimforge/rapier3d-compat'
 import { bankEdge } from './Track.js'
 import { randomSequence } from './textures.js'
@@ -37,49 +38,90 @@ function frost(material) {
   }
 }
 
-function batches(scene,source) {
+function distantFir(map) {
+  // Intersect two vertical cards. Rotate the atlas selection per trunk, once
+  // per vertex. Each pair remains fixed while the camera pans through a drift.
+  const plane=new T.PlaneGeometry(7.4,14.8).translate(0,7.4,0)
+  const geometry=mergeGeometries([plane,plane.clone().rotateY(Math.PI/2)])
+  const material=new T.MeshLambertMaterial({map,alphaTest:.36,side:T.DoubleSide})
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace('#include <uv_vertex>',`
+      #include <uv_vertex>
+      float tree=floor(3.*fract(dot(instanceMatrix[3].xz,vec2(.31,.19))));
+      vMapUv.x=(vMapUv.x+tree)/3.;
+    `)
+  }
+  return {geometry,material}
+}
+
+function batches(scene,source,{thicket,crowns}={}) {
   const groups=new Map()
   const bounds=new Map()
   const treated=new Set()
-  source.traverse(node=>{
-    if (!node.isMesh) return
-    if(!node.name.endsWith('Bark') && !treated.has(node.material)) {
-      frost(node.material)
-      treated.add(node.material)
-    }
-    const id=node.name.slice(0,6)
+  function add(node,id,capacity=400){
     const tree=Number(id[3])
     if(!bounds.has(tree))bounds.set(tree,new T.Box3())
     node.geometry.computeBoundingBox()
     bounds.get(tree).union(node.geometry.boundingBox)
-    const mesh=new T.InstancedMesh(node.geometry,node.material,400)
+    const mesh=new T.InstancedMesh(node.geometry,node.material,capacity)
     mesh.frustumCulled=false
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     mesh.count=0
     scene.add(mesh)
     if(!groups.has(id)) groups.set(id,[])
     groups.get(id).push(mesh)
+  }
+  source.traverse(node=>{
+    if (!node.isMesh) return
+    if(!node.name.endsWith('Bark') && !treated.has(node.material)) {
+      frost(node.material)
+      treated.add(node.material)
+    }
+    add(node,node.name.slice(0,6))
+  })
+  if(crowns){
+    const far=distantFir(crowns)
+    treated.add(far.material)
+    add(far,'Fir3L0')
+  }
+  thicket?.children.forEach((node,index)=>{
+    if(!treated.has(node.material)){
+      frost(node.material)
+      treated.add(node.material)
+    }
+    add(node,'Fir'+(index+4)+'L0',48)
   })
   return {groups,bounds,foliage:treated}
 }
 
 export class Forest {
-  constructor(scene,world,track,mobile,source) {
+  constructor(scene,world,track,mobile,source,assets) {
     this.track=track
     this.mobile=mobile
-    if(source)Object.assign(this,batches(scene,source))
-    const random=randomSequence(355)
+    if(source)Object.assign(this,batches(scene,source,assets))
+    const random=randomSequence(355),scatter=randomSequence(806)
     const form=new T.Object3D()
     this.rows=track.samples.map(({p,right,forward})=>{
       const row=[]
       for(const side of [-1,1]) {
+        // Keep brush off the running surface and its seed independent of
+        // the solid trees so visual additions cannot move collision bodies.
+        if(assets?.thicket && scatter()<.19) {
+          form.position.copy(p).addScaledVector(right,side*(bankEdge+.05+scatter()*1.3))
+          form.position.y+=.24
+          form.rotation.y=scatter()*6.28
+          form.scale.setScalar(.68+scatter()*.83)
+          form.updateMatrix()
+          row.push({id:4+Math.floor(scatter()*3),matrix:form.matrix.clone(),depth:-1})
+        }
         for(let depth=0;depth<7;depth++) {
           if(random()<(depth===0 ? .43:.52)) continue
           const distance=bankEdge+1+random()*1.2+depth*(2.55+random()*.9)
           const root=p.clone().addScaledVector(right,distance*side).addScaledVector(forward,random()*1.5-.75)
           const small=depth>0 && depth<=2 && random()<.24
           const scale=small ? .6+random()*.35 : (depth===0 ? .96:.72)+random()*.36
-          const id=(small?7:1)+(random()<.5?0:1)
+          const tree=(small?7:1)+(random()<.5?0:1)
+          const id=assets?.crowns && depth>=3 ? 3 : tree
           form.position.copy(root)
           form.position.y+=.31
           form.rotation.y=random()*6.28
@@ -122,7 +164,7 @@ export class Forest {
       for(const {id,matrix,depth} of this.rows[this.track.at(index+k).i]) {
         const e=matrix.elements,x=e[12]-p.x,z=e[14]-p.z
         const d2=x*x+z*z
-        if (d2>distance*distance) continue
+        if (d2>distance*distance || (depth<0 && d2>(economy?26:48)**2)) continue
         if (depth>2 && d2>(this.mobile?28:49)**2 && depth%2) continue
         if (economy ? depth>3 : this.mobile && depth>4) continue
         // Three only culls the batch as a whole. Test each tree, including its
@@ -131,7 +173,8 @@ export class Forest {
         if(!this.frustum.intersectsBox(this.box))continue
         // Reserve costly close geometry for the illuminated first row.
         let level
-        if(this.mobile) {
+        if(depth<0 || id===3)level=0
+        else if(this.mobile) {
           const detailed=depth===0 ? (economy?16:23) : (economy?10:13)
           const billboard=depth===0 ? (economy?30:40) : (economy?17:26)
           level=depth===0 && id<7 && d2<closest*closest ? 0 :
