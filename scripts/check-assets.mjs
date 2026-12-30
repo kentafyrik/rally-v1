@@ -6,8 +6,11 @@ import sharp from 'sharp'
 const io=new NodeIO()
 const files=readdirSync('dist',{recursive:true})
 assert.ok(!files.some(f=>/raw_assets|\.exr$|_gameready\.glb$|_street\.glb$/i.test(f)))
-for (const [profile,limit,lods,budget] of [['mobile',1024,[1,2],30000],['desktop',2048,[0,1],55000]]) {
+for (const [profile,limit,lods,budget] of [['mobile',1024,[1,2],30000],['desktop',2048,[0,1,2],55000]]) {
   const dir='dist/assets/'+profile+'/'
+  for(const layer of ['Snow010A','aerial_beach_03','Ice003','Ground103','snow_02']) {
+    for(const suffix of ['.jpg','_nor.png'])assert.ok(files.includes('assets/'+profile+'/'+layer+suffix))
+  }
   for(const file of readdirSync(dir).filter(f=>/\.(png|jpg)$/i.test(f))) {
     const {width,height,channels}=await sharp(dir+file).metadata()
     assert.ok(Math.max(width,height)<=limit,file)
@@ -23,7 +26,8 @@ for (const [profile,limit,lods,budget] of [['mobile',1024,[1,2],30000],['desktop
     console.log(profile,model,tris,'triangles, max embedded texture',resolution)
     if(model==='fir') {
       assert.equal(resolution,limit)
-      assert.equal(nodes.length,16)
+      assert.equal(nodes.length,profile==='mobile'?18:24)
+      if(profile==='mobile')for(const tree of [1,2])assert.ok(nodes.includes('Fir'+tree+'L3Billboard'))
       for(const tree of [1,2,7,8]) for(const lod of lods) for(const part of ['Bark','Brunches']) {
         assert.ok(nodes.includes('Fir'+tree+'L'+lod+part))
       }

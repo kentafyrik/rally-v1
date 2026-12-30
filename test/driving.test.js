@@ -194,3 +194,69 @@ test('power oversteer and a handbrake tap are recoverable with countersteering',
   assert.ok(hand.entry>coast.entry && hand.entry<.25)
   pad.free()
 })
+
+test('the anti-roll bars reduce peak body lean during a 72 km/h turn',()=>{
+  function peakRoll(setup) {
+    const pad=new RAPIER.World(gravity)
+    pad.createCollider(RAPIER.ColliderDesc.cuboid(100,.1,100).setTranslation(0,-.1,0))
+    const origin={i:0,p:new T.Vector3(),rotation:new T.Quaternion(),right:new T.Vector3(1,0,0)}
+    const v=new VehiclePhysics(pad,{at:()=>origin,nearest:p=>({...origin,p})},setup)
+    pad.step()
+    drive(v,.5)
+    v.body.setLinvel(new T.Vector3(0,0,-20),true)
+    v.gear=2
+    for(const w of v.wheels)w.omega=20/.337
+    let peak=0
+    for(let i=0;i<2/fixedStep;i++) {
+      drive(v,fixedStep,{steer:.85})
+      const right=origin.right.clone().applyQuaternion(v.body.rotation())
+      peak=Math.max(peak,Math.abs(Math.asin(right.y)))
+    }
+    pad.free()
+    return peak
+  }
+  const lean=peakRoll()
+  assert.ok(lean<.04 && lean<.8*peakRoll({antiRoll:0}))
+})
+
+test('road UVs and shading stay continuous through the lap seam',()=>{
+  const {position,uv,normal}=track.segments[0].attributes
+  const stride=uv.count/(track.count+1)
+  const last=track.count*stride
+  const point=i=>new T.Vector3().fromBufferAttribute(position,i)
+  const center=(stride-1)/2
+  assert.ok(Math.abs(uv.getX(center)-.5)<1e-6)
+  assert.equal(uv.getX(center-3),0)
+  assert.equal(uv.getX(center+3),1)
+  for(let j=0;j<stride;j++) {
+    assert.ok(point(j).equals(point(last+j)))
+    assert.equal(uv.getX(j),uv.getX(last+j))
+    const n=i=>new T.Vector3().fromBufferAttribute(normal,i)
+    assert.ok(n(j).equals(n(last+j)))
+  }
+  for(let i=stride;i<=last;i+=stride) {
+    const dv=uv.getY(i)-uv.getY(i-stride)
+    assert.ok(Math.abs(dv-track.step)<.02)
+  }
+})
+
+test('touch throttle release decays quickly without an abrupt cut',()=>{
+  car.reset(0)
+  drive(car,1,{gas:1})
+  drive(car,.05)
+  assert.ok(car.throttle>.2 && car.throttle<.5)
+  drive(car,.2)
+  assert.equal(car.throttle,0)
+})
+
+test('first forest row contains only full-size firs, saplings stay behind it',()=>{
+  const patch=new RAPIER.World(gravity)
+  const forest=new Forest(new T.Scene(),patch,{samples:track.samples.slice(0,100)},true)
+  const trees=forest.rows.flat()
+  const front=trees.filter(t=>t.depth===0)
+  const saplings=trees.filter(t=>t.id>=7)
+  assert.ok(front.length && saplings.length)
+  assert.ok(front.every(t=>t.id<=2 && t.matrix.elements[5]>=.96))
+  assert.ok(saplings.every(t=>t.depth>=1 && t.depth<=2 && t.matrix.elements[5]<=.95))
+  patch.free()
+})

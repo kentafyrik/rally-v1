@@ -40,16 +40,17 @@ export class VehiclePhysics {
     this.world = world
     this.track = track
     world.timestep = fixedStep
-    this.setup = { spring:38500, compression:3550, rebound:4300, rest:.415, ...suspension }
-    // Local +X right, +Y up, -Z forward. Origin at COM, inertia in kg m².
+    this.setup = { spring:57000, compression:4800, rebound:6200, rest:.385, antiRoll:18500, maxRoll:.07, ...suspension }
+    // Local +X right, +Y up, -Z forward. Origin above COM, inertia in kg m².
     const chassis = RAPIER.RigidBodyDesc.dynamic().setCanSleep(false)
-      .setAdditionalMassProperties(mass, zero, new V(2180,2470,545), new T.Quaternion())
+      .setAdditionalMassProperties(mass, new V(0,-.115,0), new V(2180,2470,545), new T.Quaternion())
       .setAngularDamping(.18).setCcdEnabled(true)
     this.body = world.createRigidBody(chassis)
     for (const [w,h,l,y,z] of [[.87,.29,2.08,.045,0],[.75,.24,1.05,.55,.14]]) {
       world.createCollider(RAPIER.ColliderDesc.cuboid(w,h,l)
         .setTranslation(0,y,z).setMass(0).setFriction(.32).setRestitution(.08),this.body)
     }
+    this.chassis = this.body.collider(0)
     this.wheels = []
     for (const front of [true,false]) for (const sign of [-1,1]) {
       this.wheels.push({front, mount:new V(sign*.755,.115,front?-1.26:1.39),
@@ -96,7 +97,8 @@ export class VehiclePhysics {
     const ratio = reverse ? 3.6 : ratios[this.gear-1]
     const shaftRPM = wheelSpeed*30/Math.PI*finalDrive*ratio
     const rpm = Math.max(930+gas*1350, shaftRPM)
-    this.throttle = damp(this.throttle, gas, gas>this.throttle ? 7 : 14,dt)
+    this.throttle = damp(this.throttle, gas, gas>this.throttle ? 7 : 22,dt)
+    if (!gas && this.throttle<.01) this.throttle=0
     // Unload the driven wheels while the clutch slips during a shift.
     const reflected = this.shift>0 ? 0 : .055*(ratio*finalDrive)**2*this.throttle
     for (const w of this.wheels) w.inertia = 1.78 + (w.front ? 0 : reflected)
@@ -146,6 +148,7 @@ export class VehiclePhysics {
       const origin = w.mount.clone().applyQuaternion(q).add(pos)
       const hit = this.world.castRayAndGetNormal(new RAPIER.Ray(origin,down),
         setup.rest+radius,true,RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC,0xffff0001)
+      w.contact = null
       w.length = hit ? hit.timeOfImpact-radius : setup.rest
       w.snowDepth = w.spray = 0
       if (!hit) { w.spin += dt*w.omega; continue }
@@ -188,17 +191,34 @@ export class VehiclePhysics {
 
       const impulse = normal.multiplyScalar(load)
         .addScaledVector(direction,fx).addScaledVector(side,fy).multiplyScalar(dt)
-      contacts.push({impulse,point})
+      w.contact = {impulse,point,load}
+      contacts.push(w.contact)
       if (w.front) align += fy*.047
       lateral += fy
       const churn = Math.abs(w.omega*radius-vx)
       w.spray = clamp((churn*.16+Math.abs(vy)*.13+snow*(churn+Math.hypot(vx,vy))*.48),0,1)
+    }
+    // A compressed spring pushes its side up. Keep the pair's net force
+    // unchanged, with no traction or downward pull on an airborne wheel.
+    for (const i of [0,2]) {
+      const left=this.wheels[i], rightWheel=this.wheels[i+1]
+      if (!left.contact || !rightWheel.contact) continue
+      const transfer=clamp((rightWheel.length-left.length)*setup.antiRoll,
+        -left.contact.load,rightWheel.contact.load)
+      left.contact.impulse.addScaledVector(down,-transfer*dt)
+      rightWheel.contact.impulse.addScaledVector(down,transfer*dt)
     }
     for (const {impulse,point} of contacts) b.applyImpulseAtPoint(impulse,point,true)
     this.bank = bank
     this.align = damp(this.align,clamp(-align/310,-1,1),11,dt)
     this.turnLoad = damp(this.turnLoad,lateral/mass,9,dt)
     const angular = b.angvel()
+    // Progressive roll stop around the local longitudinal axis.
+    const excess=Math.abs(right.y)-Math.sin(setup.maxRoll)
+    if (excess>0 && contacts.length>=2) {
+      const stop=Math.sign(right.y)*excess*115000-6200*forward.dot(angular)
+      b.applyTorqueImpulse(forward.clone().multiplyScalar(stop*dt),true)
+    }
     if (bank>0) {
       // Powder drag acts through the COM, vanishes at rest and cannot pitch
       // the chassis over the leading wheels. Dampen roll on one-sided entry.

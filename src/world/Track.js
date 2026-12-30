@@ -109,9 +109,10 @@ export class Track {
     const groundOffsets = symmetric([...road,extent])
     const positions = [], ground = [], uv = [], bends = [], colors = []
     const stride = offsets.length
+    let distance=0
     for (let i=0; i<=this.count; i++) {
       const s = this.at(i)
-      const distance = i*this.step
+      if(i)distance+=s.p.distanceTo(this.samples[i-1].p)
       // One flat strip per shoulder, independent of the visible snow profile.
       for (const x of groundOffsets) {
         const y = s.p.y + (Math.abs(x)<bankStart ? roadTexture(s.i,x) : 0)
@@ -127,7 +128,7 @@ export class Track {
         const v = s.p.clone().addScaledVector(s.right,x + (shoulder-back)*.1*Math.cos(s.i*.23+side))
         v.y += mound + roadTexture(s.i,x)
         positions.push(v.x,v.y,v.z)
-        uv.push(x,distance)
+        uv.push(.5+x/(2*bankStart),distance)
         bends.push(s.bend)
         const shade = 1 - .56*T.MathUtils.smoothstep(Math.abs(x),6,10) - shoulder*.8*Math.abs(ripple)
         colors.push(shade,shade,shade)
@@ -140,10 +141,18 @@ export class Track {
     geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
     geo.setIndex(new T.BufferAttribute(stripIndices(this.count,stride),1))
     geo.computeVertexNormals()
+    // The start/finish vertices share positions but have distinct V coordinates.
+    const normals=geo.attributes.normal
+    for(let j=0;j<stride;j++) {
+      const end=this.count*stride+j
+      const n=new V().fromBufferAttribute(normals,j).add(new V().fromBufferAttribute(normals,end)).normalize()
+      normals.setXYZ(j,n.x,n.y,n.z)
+      normals.setXYZ(end,n.x,n.y,n.z)
+    }
     // Two ranges share the same GPU buffers when crossing the start/finish seam.
     this.segments = []
     this.indicesPerStep = (stride-1)*6
-    const surface = new T.Mesh(geo,assets ? snowMaterial(assets) : undefined)
+    const surface = new T.Mesh(geo,assets ? snowMaterial(assets,2*bankStart,distance) : undefined)
     surface.receiveShadow = true
     const wrapGeo = new T.BufferGeometry()
     for(const [name,attr] of Object.entries(geo.attributes)) wrapGeo.setAttribute(name,attr)

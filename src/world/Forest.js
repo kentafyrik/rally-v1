@@ -4,6 +4,10 @@ import { bankEdge } from './Track.js'
 import { randomSequence } from './textures.js'
 
 function frost(material) {
+  material.emissiveIntensity=0
+  material.roughness=.92
+  material.metalness=0
+  material.envMapIntensity=.2
   material.alphaTest=.45
   material.transparent=false
   material.depthWrite=true
@@ -15,21 +19,28 @@ function frost(material) {
       vWorldNormal = inverseTransformDirection(transformedNormal,viewMatrix);
       branch = (modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
     `)
-    shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <map_fragment>',`
-      #include <map_fragment>
+    shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+      #include <alphatest_fragment>
       float noise = .5+.25*sin(dot(branch,vec3(4.,2.,6.)))+.25*sin(dot(branch,vec3(11.,9.,-14.)));
-      float snow = smoothstep(.45,.85,vWorldNormal.y)*smoothstep(.17,.82,noise);
-      diffuseColor.rgb = mix(diffuseColor.rgb*vec3(.64,.9,.78),vec3(.72,.84,1.),snow*.82);
+      float snow = smoothstep(.58,.95,vWorldNormal.y)*smoothstep(.17,.82,noise);
+      diffuseColor.rgb = mix(diffuseColor.rgb*vec3(.58,.77,.69),vec3(.38,.46,.56),snow*.44);
+    `).replace('#include <lights_fragment_end>',`
+      #include <lights_fragment_end>
+      reflectedLight.directDiffuse *= .78;
+      reflectedLight.directSpecular *= .45;
     `)
   }
 }
 
 function batches(scene,source) {
   const groups=new Map()
-  const needles=source.getObjectByName('Fir1L1Brunches').material
-  frost(needles)
+  const treated=new Set()
   source.traverse(node=>{
     if (!node.isMesh) return
+    if(!node.name.endsWith('Bark') && !treated.has(node.material)) {
+      frost(node.material)
+      treated.add(node.material)
+    }
     const id=node.name.slice(0,6)
     const mesh=new T.InstancedMesh(node.geometry,node.material,400)
     mesh.frustumCulled=false
@@ -56,8 +67,9 @@ export class Forest {
           if(random()<(depth===0 ? .43:.52)) continue
           const distance=bankEdge+1+random()*1.2+depth*(2.55+random()*.9)
           const root=p.clone().addScaledVector(right,distance*side).addScaledVector(forward,random()*1.5-.75)
-          const scale=.56+random()*.84
-          const id=(depth===0?7:1)+(random()<.5?0:1)
+          const small=depth>0 && depth<=2 && random()<.24
+          const scale=small ? .6+random()*.35 : (depth===0 ? .96:.72)+random()*.36
+          const id=(small?7:1)+(random()<.5?0:1)
           form.position.copy(root)
           form.position.y+=.31
           form.rotation.y=random()*6.28
@@ -65,7 +77,7 @@ export class Forest {
           form.scale.set(width,scale,width)
           form.updateMatrix()
           row.push({id,matrix:form.matrix.clone(),depth})
-          if(depth<4) world.createCollider(RAPIER.ColliderDesc.cylinder(3,.16*scale)
+          if(!small && depth<4) world.createCollider(RAPIER.ColliderDesc.cylinder(3,.16*scale)
             .setRestitution(.4).setRestitutionCombineRule(RAPIER.CoefficientCombineRule.Max)
             .setFriction(.12).setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min)
             .setTranslation(root.x,root.y+2.8,root.z).setCollisionGroups(0x0002ffff))
@@ -84,7 +96,6 @@ export class Forest {
     const halfWidth=camera.aspect*Math.tan(T.MathUtils.degToRad(camera.fov/2))
     const distance=this.mobile?84:111
     const range=Math.ceil(distance/this.track.step)
-    const lod=this.mobile?1:0
     for(let k=-range;k<=range;k++) {
       for(const {id,matrix,depth} of this.rows[this.track.at(index+k).i]) {
         const e=matrix.elements,x=e[12]-p.x,z=e[14]-p.z
@@ -94,12 +105,24 @@ export class Forest {
         if (Math.abs(x*dir.z-z*dir.x) > (ahead+6)*halfWidth+5) continue
         if (depth>2 && d2>(this.mobile?28:49)**2 && depth%2) continue
         if (depth>4 && this.mobile) continue
-        const level=d2<(this.mobile?20:28)**2 ? lod : lod+1
+        // Reserve costly close geometry for the illuminated first row.
+        let level
+        if(this.mobile) {
+          level=d2<(depth===0?19:13)**2 ? 1:2
+          if(id<7 && d2>(depth===0?40:26)**2)level=3
+        } else {
+          level=d2<28**2 ? 0 : d2<55**2 ? 1:2
+        }
         for (const mesh of this.groups.get('Fir'+id+'L'+level)) {
           if (mesh.count<mesh.instanceMatrix.count) mesh.setMatrixAt(mesh.count++,matrix)
         }
       }
     }
-    for(const group of this.groups.values()) for(const m of group) m.instanceMatrix.needsUpdate=true
+    for(const group of this.groups.values()) for(const m of group) {
+      if(!m.count)continue
+      m.instanceMatrix.clearUpdateRanges()
+      m.instanceMatrix.addUpdateRange(0,m.count*16)
+      m.instanceMatrix.needsUpdate=true
+    }
   }
 }

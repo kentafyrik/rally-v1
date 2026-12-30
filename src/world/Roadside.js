@@ -1,14 +1,25 @@
 import * as T from 'three'
+import RAPIER from '@dimforge/rapier3d-compat'
+import { bankEdge } from './Track.js'
+
+const up=new T.Vector3(0,1,0)
+const lampOffset=bankEdge-.3
+const impactThreshold=2.5
+const lampIntensity=620
 
 function reflective(material,beams) {
+  material.side=T.DoubleSide
+  material.metalness=0
+  material.roughness=.75
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,beams)
-    shader.vertexShader='varying vec3 reflector;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader='varying vec3 reflector, foilNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
+      foilNormal = normalize(mat3(modelMatrix*instanceMatrix)*normal);
       reflector = (modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
     `)
     shader.fragmentShader=`
-      varying vec3 reflector;
+      varying vec3 reflector, foilNormal;
       uniform vec3 origin[2], aim[2];
       uniform float outerCone, innerCone, reach, strength;
     `+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
@@ -16,11 +27,13 @@ function reflective(material,beams) {
       for (int i=0;i<2;++i) {
         vec3 ray=reflector-origin[i];
         float cone=smoothstep(outerCone,innerCone,dot(normalize(ray),aim[i]));
-        beam=max(beam,cone*(1.-smoothstep(reach*.52,reach,length(ray))));
+        float facing=abs(dot(normalize(foilNormal),normalize(ray)));
+        beam=max(beam,facing*cone*(1.-smoothstep(reach*.52,reach,length(ray))));
       }
       vec3 c=diffuseColor.rgb;
       float red=smoothstep(.1,.45,c.r-max(c.g,c.b));
-      totalEmissiveRadiance+=strength*beam*(red*vec3(4.,.008,.002)+.23*c);
+      float white=smoothstep(.25,.75,min(c.r,min(c.g,c.b)));
+      totalEmissiveRadiance+=strength*beam*(red*vec3(5.,.03,.01)+white*vec3(2.2,2.3,2.4));
     `)
   }
   return material
@@ -29,6 +42,8 @@ function reflective(material,beams) {
 function lampMaterial(a,glass) {
   const prefix=glass?'Glass_':'Flashlight_'
   return new T.MeshStandardMaterial({
+    transparent:glass,opacity:glass ? .78:1,depthWrite:!glass,
+    side:glass?T.DoubleSide:T.FrontSide,
     map:a[prefix+'BaseColor'],roughnessMap:a[prefix+'Roughness'],
     metalnessMap:a[prefix+'Metallic'],metalness:1,
     normalMap:glass?null:a.Flashlight_Normal,
@@ -38,68 +53,150 @@ function lampMaterial(a,glass) {
 }
 
 export class Roadside {
-  constructor(scene,track,assets,beams) {
+  constructor(scene,track,assets,beams,world) {
+    this.sensors=new Map()
+    this.falling=new Set()
     this.batches=[]
-    const instance=(geometry,material,matrices)=>{
-      if (!matrices.length) return
-      const mesh=new T.InstancedMesh(geometry,material,matrices.length)
+    const instance=(geometry,material,items,lit)=>{
+      if (!items.length) return
+      const mesh=new T.InstancedMesh(geometry,material,items.length)
       mesh.frustumCulled=false
       mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-      this.batches.push({mesh,matrices})
+      this.batches.push({mesh,items,lit})
       scene.add(mesh)
     }
-    const posts=[],left=[],right=[],lamps=[]
+    const posts=[],left=[],right=[]
     const form=new T.Object3D()
     function place(list,s,offset,angle,scale=1) {
       form.position.copy(s.p).addScaledVector(s.right,offset)
       form.rotation.y=Math.atan2(-s.right.z,s.right.x)+angle
       form.scale.setScalar(scale)
       form.updateMatrix()
-      list.push(form.matrix.clone())
+      const item={matrix:form.matrix.clone()}
+      list.push(item)
+      return item
     }
     this.lamps=[]
     for(const s of track.samples) {
-      if(s.i%10===0) for(const side of [-1,1]) place(posts,s,side*4.84,0,.695)
+      if(s.i%10===0) for(const side of [-1,1]) place(posts,s,side*4.84,-side*.16,.695)
       if(s.i%5===0 && Math.abs(s.bend)>.46) {
         const turn=Math.sign(s.bend)
         place(turn>0?right:left,s,-turn*5.55,turn*.22,1.44)
       }
       if(s.i%25===17) {
         const side=s.i%50===17?1:-1
-        place(lamps,s,side*5.85,-side*Math.PI/2)
-        this.lamps.push({head:new T.Vector3(0,5.94,1.31).applyMatrix4(form.matrix),target:s.p})
+        const lamp=place(this.lamps,s,side*lampOffset,-side*Math.PI/2)
+        lamp.target=s.p.clone().addScaledVector(s.right,side*3.4)
+        lamp.head=new T.Vector3(0,5.94,1.31).applyMatrix4(lamp.matrix)
+        lamp.lit=true
+        if(world) {
+          const {x,y,z}=form.position
+          lamp.sensor=world.createCollider(RAPIER.ColliderDesc.cylinder(3,.16)
+            .setTranslation(x,y+3,z).setSensor(true).setCollisionGroups(0x0004ffff))
+          this.sensors.set(lamp.sensor.handle,lamp)
+        }
       }
     }
     const marker=assets.signs.getObjectByName('Marker')
     const arrow=assets.signs.getObjectByName('Chevron')
-    const foil=reflective(arrow.material,beams)
+    const foil=reflective(arrow.material.clone(),beams)
     instance(marker.geometry.clone().scale(.65,1,1),foil,posts)
     instance(arrow.geometry,foil,left)
-    instance(arrow.geometry.clone().scale(-1,1,1),foil,right)
+    // Mirroring changes winding. Preserve the painted face and normal on both sides.
+    const mirrored=arrow.geometry.clone().scale(-1,1,1)
+    const indices=mirrored.index.array
+    for(let i=0;i<indices.length;i+=3) {
+      const a=indices[i]
+      indices[i]=indices[i+1]
+      indices[i+1]=a
+    }
+    instance(mirrored,foil,right)
     assets.lantern.traverse(node=>{
-      if(node.isMesh) instance(node.geometry,lampMaterial(assets,node.name.startsWith('Glass')),lamps)
+      if(!node.isMesh)return
+      const glass=node.name.startsWith('Glass_')
+      if(glass) {
+        instance(node.geometry,lampMaterial(assets,true),this.lamps,true)
+        const unlit=lampMaterial(assets,true)
+        unlit.emissiveIntensity=0
+        instance(node.geometry,unlit,this.lamps,false)
+      } else {
+        instance(node.geometry,lampMaterial(assets,false),this.lamps)
+      }
     })
     this.pool=Array.from({length:5},()=>{
-      const light=new T.SpotLight(0xffb876,560,19,.85,.85,2)
+      const light=new T.SpotLight(0xffb876,lampIntensity,22,1.16,.92,2)
       scene.add(light,light.target)
       return light
     })
   }
 
-  update(position) {
-    for (const {mesh,matrices} of this.batches) {
-      mesh.count=0
-      for(const matrix of matrices) {
-        const e=matrix.elements
-        if ((position.x-e[12])**2+(position.z-e[14])**2<145**2) mesh.setMatrixAt(mesh.count++,matrix)
+  // Query after each Rapier step so a short overlap survives slow frames.
+  step(vehicle,dt) {
+    let hit
+    vehicle.world.intersectionPairsWith(vehicle.chassis,other=>{
+      if(this.sensors.has(other.handle))hit=this.sensors.get(other.handle)
+    })
+    if(hit) {
+      const body=vehicle.body
+      const v=new T.Vector3().copy(body.linvel())
+      v.y=0
+      const speed=v.length()
+      if(speed>=impactThreshold) {
+        this.sensors.delete(hit.sensor.handle)
+        hit.sensor.setEnabled(false)
+        hit.axis=new T.Vector3().crossVectors(up,v).normalize()
+        hit.base=hit.matrix.clone()
+        hit.elapsed=0
+        hit.rate=Math.min(1.8,.7+speed*.05)
+        hit.lit=false
+        this.falling.add(hit)
+        // Brake through the COM. A sideswipe also bleeds a little lateral speed.
+        const forward=new T.Vector3(0,0,-1).applyQuaternion(body.rotation())
+        forward.y=0
+        forward.normalize()
+        const drag=v.clone().multiplyScalar(-.08).addScaledVector(forward,-.2*v.dot(forward))
+        body.applyImpulse(drag.multiplyScalar(body.mass()),true)
       }
+    }
+    for(const lamp of this.falling) {
+      lamp.elapsed+=dt
+      const t=lamp.elapsed
+      const tilt=Math.min(Math.PI/2,lamp.rate*t+1.65*t*t)
+      const matrix=lamp.matrix
+      matrix.makeRotationAxis(lamp.axis,tilt).multiply(lamp.base)
+      matrix.copyPosition(lamp.base)
+      matrix.multiply(new T.Matrix4().makeRotationY(.16*tilt))
+      matrix.elements[13]-=2.7*T.MathUtils.smoothstep(t,.55,1.65)
+      if(t>=1.65) {
+        lamp.sunken=true
+        this.falling.delete(lamp)
+      }
+    }
+  }
+
+  update(position) {
+    for (const {mesh,items,lit} of this.batches) {
+      mesh.count=0
+      for(const item of items) {
+        if(item.sunken || (lit!==undefined && lit!==item.lit))continue
+        const matrix=item.matrix
+        const e=matrix.elements
+        if ((position.x-e[12])**2+(position.z-e[14])**2>=145**2)continue
+        mesh.setMatrixAt(mesh.count++,matrix)
+      }
+      if(!mesh.count)continue
+      mesh.instanceMatrix.clearUpdateRanges()
+      mesh.instanceMatrix.addUpdateRange(0,mesh.count*16)
       mesh.instanceMatrix.needsUpdate=true
     }
-    for(const lamp of this.lamps) lamp.distance=lamp.head.distanceToSquared(position)
+    for(const lamp of this.lamps) lamp.distance=lamp.lit?lamp.head.distanceToSquared(position):Infinity
     this.lamps.sort((a,b)=>a.distance-b.distance)
     this.pool.forEach((light,i)=>{
-      light.position.copy(this.lamps[i].head)
-      light.target.position.copy(this.lamps[i].target)
+      const lamp=this.lamps[i]
+      light.intensity=lamp?.lit ? lampIntensity:0
+      if(!light.intensity)return
+      light.position.copy(lamp.head)
+      light.target.position.copy(lamp.target)
     })
   }
 }

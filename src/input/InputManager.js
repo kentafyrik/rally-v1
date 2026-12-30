@@ -37,9 +37,10 @@ export class InputManager {
     this.touch={}
     this.activePointers=new Map() // pointerId → control name
     this.touchIds=new Map()
-    this.steerValues=new Map()
+    this.analogValues=new Map()
     this.controls={gas:$('gas'),brake:$('brake'),hand:$('hand'),steer:$('steering')}
     this.thumb=$('thumb')
+    this.thrust=$('thrust')
     this.edges={}
     this.dialog=$('settings')
     this.form=$('controls')
@@ -91,7 +92,7 @@ export class InputManager {
     if(!name)return
     this.activePointers.delete(id)
     this.touchIds.delete(id)
-    this.steerValues.delete(id)
+    this.analogValues.delete(id)
     const el=this.controls[name]
     // The browser may already have discarded the pointer on cancellation.
     if(el.hasPointerCapture(id))el.releasePointerCapture(id)
@@ -99,7 +100,7 @@ export class InputManager {
 
   syncTouch(){
     // Rebuild held values from live captures, independently of keyboard and pad.
-    let steering=false
+    let steering=false,gasHeld=false
     for(const name in this.controls)this.touch[name]=0
     for(const [id,name] of this.activePointers){
       if(!this.controls[name].hasPointerCapture(id)){
@@ -107,21 +108,32 @@ export class InputManager {
         continue
       }
       if(name==='steer')steering=true
-      this.touch[name]=name==='steer'?this.steerValues.get(id):1
+      if(name==='gas')gasHeld=true
+      this.touch[name]=this.analogValues.get(id)??1
     }
     for(const name in this.controls){
-      const down=name==='steer'?steering:!!this.touch[name]
+      const down=name==='steer'?steering:name==='gas'?gasHeld:!!this.touch[name]
       this.controls[name].classList.toggle('pressed',down)
+    }
+    if(this.lastGas!==this.touch.gas){
+      this.lastGas=this.touch.gas
+      this.thrust.style.transform='scaleY('+this.lastGas+')'
+      this.controls.gas.setAttribute('aria-valuenow',String(Math.round(this.lastGas*100)))
     }
     const x=this.touch.steer
     this.thumb.style.left=x ? `calc(${50+x*50}% - ${x*28}px)` : '50%'
   }
 
   bindTouch(){
-    const steer=e=>{
-      const {left,width}=this.controls.steer.getBoundingClientRect()
-      const x=(e.clientX-left-width/2)/Math.max(1,width/2-28)
-      this.steerValues.set(e.pointerId,Math.max(-1,Math.min(1,x)))
+    const analog=(name,e)=>{
+      const rect=this.controls[name].getBoundingClientRect()
+      if(name==='gas'){
+        const value=(rect.bottom-e.clientY)/rect.height
+        this.analogValues.set(e.pointerId,Math.max(0,Math.min(1,value)))
+      }else{
+        const x=(e.clientX-rect.left-rect.width/2)/Math.max(1,rect.width/2-28)
+        this.analogValues.set(e.pointerId,Math.max(-1,Math.min(1,x)))
+      }
     }
     for(const [name,el] of Object.entries(this.controls)){
       el.addEventListener('pointerdown',e=>{
@@ -132,16 +144,18 @@ export class InputManager {
         try{el.setPointerCapture(id)}catch{return}
         this.activePointers.set(id,name)
         if(e.pointerType==='touch')this.touchIds.set(id,null)
-        if(name==='steer')steer(e)
+        if(name==='steer'||name==='gas')analog(name,e)
         this.syncTouch()
         if(el.dataset.action)this.trigger(name)
       })
     }
-    this.controls.steer.addEventListener('pointermove',e=>{
-      if(this.activePointers.get(e.pointerId)!=='steer')return
-      steer(e)
-      this.syncTouch()
-    })
+    for(const name of ['steer','gas']){
+      this.controls[name].addEventListener('pointermove',e=>{
+        if(this.activePointers.get(e.pointerId)!==name)return
+        analog(name,e)
+        this.syncTouch()
+      })
+    }
     const end=e=>{
       this.release(e.pointerId)
       this.syncTouch()

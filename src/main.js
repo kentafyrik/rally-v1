@@ -6,11 +6,8 @@ import { Forest } from './world/Forest.js'
 import { Weather } from './world/Weather.js'
 import { VehiclePhysics, fixedStep } from './vehicle/VehiclePhysics.js'
 import { CarInterior } from './vehicle/CarInterior.js'
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
-import { FXAAPass } from 'three/addons/postprocessing/FXAAPass.js'
+import { CockpitCamera } from './vehicle/CockpitCamera.js'
+import { rendering } from './Rendering.js'
 import { graphicsProfile, loadAssets } from './assets.js'
 import { Roadside } from './world/Roadside.js'
 import { Headlights } from './vehicle/model.js'
@@ -30,26 +27,11 @@ async function start() {
   renderer.toneMapping=T.ACESFilmicToneMapping
   renderer.toneMappingExposure=1.02
   const scene=new T.Scene()
-  const camera=new T.PerspectiveCamera(64,1,.035,310)
-  const composer=new EffectComposer(renderer)
-  composer.addPass(new RenderPass(scene,camera))
-  composer.addPass(new UnrealBloomPass(new T.Vector2(innerWidth,innerHeight),.225,.38,.85))
-  composer.addPass(new OutputPass())
-  composer.addPass(new FXAAPass())
-  function resize() {
-    camera.aspect=innerWidth/innerHeight
-    camera.fov=T.MathUtils.clamp(77+(1.45-camera.aspect)*18,71,89)
-    camera.updateProjectionMatrix()
-    const ratio=Math.min(window.devicePixelRatio,mobile?1.25:1.6)
-    renderer.setPixelRatio(ratio)
-    composer.setPixelRatio(ratio)
-    composer.setSize(innerWidth,innerHeight)
-    renderer.setSize(innerWidth,innerHeight,false)
-  }
-  resize()
-  window.addEventListener('resize',resize)
+  const camera=new CockpitCamera()
+  const render=rendering(renderer,scene,camera,mobile)
+  const anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),mobile?4:8)
   const audio=new EngineAudio()
-  const [assets]=await Promise.all([loadAssets(profile),RAPIER.init()])
+  const [assets]=await Promise.all([loadAssets(profile,anisotropy),RAPIER.init()])
   const world=new RAPIER.World(new V(0,-9.81,0))
   const track=new Track(scene,world,assets)
   const forest=new Forest(scene,world,track,mobile,assets.fir)
@@ -59,7 +41,7 @@ async function start() {
   scene.add(car)
   const interior=new CarInterior(car,assets.bmw)
   const headlights=new Headlights(car)
-  const roadside=new Roadside(scene,track,assets,headlights.beams)
+  const roadside=new Roadside(scene,track,assets,headlights.beams,world)
   const hud=new Hud(track)
   const state={lights:1,wipers:false,audio}
   hud.switches(state)
@@ -88,14 +70,7 @@ async function start() {
   world.step()
   vehicle.reset(0)
   car.add(camera)
-  function view(time) {
-    const {turnLoad,accel,speed,slip}=vehicle
-    const shake=Math.min(1,speed*.029)*(.0014+vehicle.bank*.005+Math.abs(turnLoad)*.00025)
-    camera.position.set(-.369-turnLoad*.002,.606+shake*Math.sin(time*57),.215+accel*.0025)
-    camera.rotation.set(-.159+accel*.002+shake*Math.sin(time*38),-.12*slip,.0024*turnLoad,'YXZ')
-  }
-
-  let previous=performance.now(),accumulator=0,time=0
+  let previous=performance.now(),accumulator=0
   document.addEventListener('visibilitychange',()=>{
     previous=performance.now()
     accumulator=0
@@ -111,16 +86,20 @@ async function start() {
       audio.update(vehicle,0,true)
       return
     }
-    time+=dt
     accumulator+=dt
     while(accumulator>=fixedStep){
       vehicle.step(commands)
+      roadside.step(vehicle,fixedStep)
       hud.step(vehicle,fixedStep)
       accumulator-=fixedStep
     }
     car.position.copy(vehicle.body.translation())
     car.quaternion.copy(vehicle.body.rotation())
-    view(time)
+    // Keep large collision transients out of the cockpit view.
+    const roll=Math.asin(T.MathUtils.clamp(2*(car.quaternion.x*car.quaternion.y+car.quaternion.w*car.quaternion.z),-1,1))
+    const limit=vehicle.setup.maxRoll
+    if(Math.abs(roll)>limit)car.rotateZ(Math.sign(roll)*limit-roll)
+    camera.follow(vehicle,dt)
     headlights.update(state.lights)
     roadside.update(car.position)
     interior.update(vehicle,state.wipers,dt,input.config.angle,state.lights)
@@ -128,8 +107,8 @@ async function start() {
     track.update(vehicle.index)
     forest.update(vehicle.index,camera)
     audio.update(vehicle,interior.glass.velocity,false)
-    hud.update(vehicle,car)
-    composer.render(dt)
+    hud.update(vehicle,car,dt)
+    render(dt)
   }
   frame(performance.now())
   loading.remove()

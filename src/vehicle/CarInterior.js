@@ -5,6 +5,7 @@ import { group } from './model.js'
 // The release uses +Z for the nose, with the floor origin below the physics body.
 export class CarInterior {
   constructor(parent,bmw) {
+    bmw.renderOrder=-1 // Occlude the expensive road and forest before lighting them.
     bmw.rotation.y=Math.PI
     bmw.position.set(0,-.54,.065)
     parent.add(bmw)
@@ -48,7 +49,7 @@ export class CarInterior {
       mat.metalness=Math.min(mat.metalness,.18)
     }
     // Raise the adjustable column slightly so the rim clears the dials.
-    column.position.y+=.027
+    column.position.y+=.045
   }
 
   update(vehicle,wipers,dt,angle,lights) {

@@ -50,8 +50,8 @@ for (const [profile,size] of [['mobile',1024],['desktop',2048]]) {
   for (const file of files.filter(f=>/^(Flashlight|Glass)_.*\.png$/i.test(f))) {
     const input = sharp(raw+file)
     const {width} = await input.metadata()
-    const limit = width>=4096 ? size : 1024
-    await input.resize({width:limit,withoutEnlargement:true}).toFile(dir+file)
+    if (width<=size) writeFileSync(dir+file,readFileSync(raw+file))
+    else await input.resize(size).toFile(dir+file)
   }
   for (const name of ['Snow010A','aerial_beach_03','Ice003','Ground103','snow_02']) {
     await surface(name,dir,size)
@@ -82,8 +82,8 @@ async function model(path,out,size,select) {
         if (!label) continue
       }
       if (select===firs) {
-        const [,tree='1',lod,part] = name.match(/tree(?:_(\d))?_LOD(\d)_(\w+?)_/)
-        label = 'Fir'+tree+'L'+lod+part
+        const [,tree='1',lod,part] = name.match(/tree(?:_(\d))?_LOD(\d)_([A-Za-z]+)/)
+        label = 'Fir'+tree+'L'+lod+(lod==='3'?'Billboard':part)
         transformPrimitive(p,[1,0,0,0,0,1,0,0,0,0,1,0,-({1:0,2:6,7:31,8:33}[tree]),0,10*lod,1])
       }
       if (select===signs) {
@@ -112,14 +112,15 @@ async function model(path,out,size,select) {
     if (Math.max(...tex.getSize())<=size) continue
     const resized=sharp(tex.getImage()).resize(size,size,{fit:'inside',withoutEnlargement:true})
     const png = tex.getMimeType()==='image/png'
-    tex.setImage(await (png ? resized.png() : resized.jpeg({quality:94})).toBuffer())
+    tex.setImage(await (png ? resized.png() : resized.jpeg({quality:96,chromaSubsampling:'4:4:4'})).toBuffer())
   }
   console.log(out,triangles,'triangles')
   await io.write(out,doc)
 }
 
 function firs(name,size) {
-  const lod = size===1024 ? [1,2] : [0,1]
+  if (name.includes('LOD3')) return size===1024 && /^Christmas tree(_2)?_LOD/.test(name)
+  const lod = size===1024 ? [1,2] : [0,1,2]
   return /^Christmas tree(_[278])?_LOD/.test(name) && lod.some(i=>name.includes('LOD'+i))
 }
 function signs(name) {
@@ -170,12 +171,17 @@ async function surface(name,dir,size) {
   const dimension=async file=>(await sharp(raw+file).metadata()).width
   const width=Math.min(size,await dimension(color),ao ? await dimension(ao) : size)
   const channel=(file,w)=>sharp(raw+file).resize(w).extractChannel(0).raw().toBuffer()
-  const rgb=await sharp(raw+color).resize(width).removeAlpha().raw().toBuffer()
-  if (ao) {
-    const occlusion=await channel(ao,width)
-    for(let i=0;i<rgb.length;i++) rgb[i]*=.65+.35*occlusion[Math.floor(i/3)]/255
+  if (!ao && width===await dimension(color) && /\.jpe?g$/i.test(color)) {
+    writeFileSync(dir+name+'.jpg',readFileSync(raw+color))
+  } else {
+    const rgb=await sharp(raw+color).resize(width).removeAlpha().raw().toBuffer()
+    if (ao) {
+      const occlusion=await channel(ao,width)
+      for(let i=0;i<rgb.length;i++) rgb[i]*=.65+.35*occlusion[Math.floor(i/3)]/255
+    }
+    await sharp(rgb,{raw:{width,height:width,channels:3}})
+      .jpeg({quality:96,chromaSubsampling:'4:4:4'}).toFile(dir+name+'.jpg')
   }
-  await sharp(rgb,{raw:{width,height:width,channels:3}}).jpeg({quality:94}).toFile(dir+name+'.jpg')
   let image
   if (normal.endsWith('.exr')) {
     const data=readFileSync(raw+normal)
@@ -185,7 +191,7 @@ async function surface(name,dir,size) {
     image=sharp(bytes,{raw:{width:exr.width,height:exr.height,channels:4}}).flip()
   } else image=sharp(raw+normal)
   // One linear RGBA sampler per layer for tangent normal and roughness.
-  const w=Math.min(size,(await image.metadata()).width,await dimension(rough))
+  const w=Math.min(size,(await image.metadata()).width)
   const pixels=await image.resize(w).ensureAlpha().raw().toBuffer()
   const alpha=await channel(rough,w)
   for(let i=0;i<alpha.length;i++) pixels[4*i+3]=alpha[i]

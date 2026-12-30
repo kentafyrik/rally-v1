@@ -11,10 +11,6 @@
   <canvas id="game" aria-label="Зимняя кольцевая трасса"></canvas>
   <main id="hud">
     <header>
-      <section class="brand">
-        <svg viewBox="0 0 60 40" aria-hidden="true"><path fill="currentColor" d="M0 36 24 4h10L10 36zm16 0L40 4h9L31 28h14l-3-7 6-8 11 23z"/></svg>
-        <div><strong>POLAR <em>RALLY</em></strong><small>СЕВЕРНЫЙ ПЕРЕВАЛ</small></div>
-      </section>
       <div id="cluster">
         <div id="reading"><span id="gear">1</span><strong id="speed">0</strong><span id="unit">КМ/Ч</span></div>
         <div id="rev"><div></div></div>
@@ -41,8 +37,19 @@
     </div>
     <output id="toast"></output>
     <section id="touch">
-      <div id="steering"><b>‹</b><div id="thumb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/><path d="M2 10q10-3 20 0M10 22q0-9-8-10m12 10q0-9 8-10"/></svg></div><b>›</b></div>
-      <div id="pedals"><button id="hand">Ручник</button><button id="brake">Тормоз</button><button id="gas">Газ</button></div>
+      <div id="steering" role="group" aria-label="Руль">
+        <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>
+        <div id="thumb"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/><path d="M2 10q10-3 20 0M10 22q0-9-8-10m12 10q0-9 8-10"/></svg></div>
+        <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg>
+      </div>
+      <div id="pedals">
+        <button id="hand" aria-label="Ручник"><svg viewBox="0 0 24 24"><path d="M3 20h18l-2-4H8l-2 4m5-4 5-6"/><rect x="15" y="2" width="4" height="10" rx="2" transform="rotate(37 17 7)"/></svg></button>
+        <button id="brake" aria-label="Тормоз и задний ход"><svg viewBox="0 0 24 24"><path d="M11 3v5h2V3"/><rect x="2" y="8" width="20" height="12" rx="3"/><path d="m6 12 2 4m2-4 2 4m2-4 2 4"/></svg></button>
+        <div id="gas" role="slider" tabindex="0" aria-label="Газ" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="rail"><div id="thrust"></div></div>
+          <svg viewBox="0 0 24 24"><g transform="rotate(12 12 12)"><rect x="7" y="2" width="10" height="20" rx="3"/><path d="M10.5 6v12m3-12v12"/></g></svg>
+        </div>
+      </div>
     </section>
   </main>
   <dialog id="settings">

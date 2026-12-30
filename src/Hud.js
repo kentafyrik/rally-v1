@@ -9,7 +9,7 @@ export class Hud {
     this.lap=1
     this.elapsed=this.distance=this.lastIndex=0
     this.moving=false
-    this.start=0
+    this.refresh=0
   }
 
   toast(text) {
@@ -23,7 +23,7 @@ export class Hud {
     const set=(action,v)=>document.querySelector('[data-action="'+action+'"]').setAttribute('aria-pressed',v)
     set('light',state.lights>0)
     set('wipe',state.wipers)
-    set('sound',!state.audio.enabled)
+    set('sound',state.audio.enabled)
     $('waves').setAttribute('d',state.audio.enabled?'M16 8q4 4 0 8m3-11q7 7 0 14':'m16 9 6 6m0-6-6 6')
     $('beam').setAttribute('d',state.lights===2?'M7 6H2m5 4H2m5 4H2m5 4H2':'m7 6-5 2m5 2-5 2m5 2-5 2m5 2-5 2')
   }
@@ -45,12 +45,15 @@ export class Hud {
     }
   }
 
-  update(vehicle,car) {
+  update(vehicle,car,dt) {
+    this.refresh-=dt
+    if(this.refresh>0)return
+    this.refresh=1/20
     const speed=Math.round(vehicle.speed*3.6)
     $('speed').textContent=speed
     $('gear').textContent=vehicle.gear===-1?'R':vehicle.gear
     this.rev.style.transform='scaleX('+vehicle.rpm/8000+')'
-    this.rev.style.background=vehicle.rpm>6600?'#ff482e':''
+    this.rev.style.background=vehicle.rpm>6600?'#ff9c59':''
     $('help').style.opacity=this.moving?0:1
     $('lap').textContent='КРУГ '+two(this.lap)
     $('distance').textContent=((this.track.count-Math.max(0,this.distance))*this.track.step/1000).toFixed(2)+' КМ'
@@ -66,15 +69,8 @@ export class Hud {
     c.clearRect(0,0,440,440)
     c.save()
     c.translate(220,220)
-    const gradient=c.createRadialGradient(0,0,0,0,0,211)
-    gradient.addColorStop(0,'#101e2de3');gradient.addColorStop(1,'#0b162296')
-    c.fillStyle=gradient;c.strokeStyle='#cfdef951';c.lineWidth=2
+    c.fillStyle='rgba(15,20,28,.1)';c.strokeStyle='rgba(255,255,255,.18)';c.lineWidth=4
     c.beginPath();c.arc(0,0,211,0,Math.PI*2);c.fill();c.stroke();c.clip()
-    for(let i=0;i<60;i++) {
-      c.rotate(Math.PI/30)
-      c.fillStyle=i%5?'#ffffff42':'#ffffffa1'
-      c.fillRect(-1.5,-205,3,i%5?6:13)
-    }
     c.translate(0,86)
     const forward=new T.Vector3(0,0,-1).applyQuaternion(car.quaternion)
     c.save()
@@ -86,13 +82,13 @@ export class Hud {
         const s=this.track.at(index+(past?-k:k))
         c.lineTo((s.p.x-car.position.x)*2.12,(s.p.z-car.position.z)*2.12)
       }
-      c.strokeStyle='#0d1825';c.lineWidth=26;c.stroke()
-      c.strokeStyle=past?'#778798':'#eef4ff';c.lineWidth=14;c.stroke()
+      c.strokeStyle='#0d1825';c.lineWidth=19;c.stroke()
+      c.strokeStyle=past?'#778798':'#eef4ff';c.lineWidth=10;c.stroke()
     }
     c.restore()
     c.beginPath()
     c.moveTo(0,-35);c.lineTo(23,19);c.lineTo(0,11);c.lineTo(-23,19);c.closePath()
-    c.fillStyle='#ffb342';c.lineWidth=6;c.strokeStyle='#101925';c.stroke();c.fill()
+    c.fillStyle='#e4f2ff';c.lineWidth=6;c.strokeStyle='#101925';c.stroke();c.fill()
     c.restore()
   }
 }

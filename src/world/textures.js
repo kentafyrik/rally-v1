@@ -1,10 +1,10 @@
 import * as T from 'three'
 
-export function filtered(map) {
+export function filtered(map,anisotropy=1) {
   map.generateMipmaps = true
   map.minFilter = T.LinearMipmapLinearFilter
   map.magFilter = T.LinearFilter
-  map.anisotropy = 8
+  map.anisotropy = anisotropy
   map.needsUpdate = true
   return map
 }

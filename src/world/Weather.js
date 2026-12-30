@@ -44,7 +44,7 @@ function skyDome(scene) {
       #include <colorspace_fragment>
     }`
   }))
-  sky.renderOrder=-10
+  sky.renderOrder=10 // Shade only sky pixels left by the opaque geometry.
   scene.add(sky)
   return sky
 }
@@ -105,6 +105,7 @@ export class Weather {
     this.flows=[this.powder,this.chunks].map(group=>({
       group,cursor:0,pool:Array.from({length:group.count},()=>({v:new T.Vector3(),p:new T.Vector3(),life:0}))
     }))
+    this.drift=Float32Array.from({length:this.flakes.count},(_,i)=>1.45+Math.sin(i))
     const a=this.flakes.attr
     for(let i=0;i<a.count;i++) a.setXYZ(i,Math.random()*58-29,Math.random()*15-4,Math.random()*58-29)
   }
@@ -115,7 +116,7 @@ export class Weather {
     const pos=car.position
     const heading=new T.Vector3(0,0,-1).applyQuaternion(car.quaternion)
     for(let i=0;i<a.count;i++){
-      let x=a.getX(i)-pos.x + dt*(1.45+Math.sin(i))
+      let x=a.getX(i)-pos.x + dt*this.drift[i]
       let y=a.getY(i)-pos.y - dt*(1.35+i%7*.22)
       let z=a.getZ(i)-pos.z + dt*2.1
       if(x>29)x-=58

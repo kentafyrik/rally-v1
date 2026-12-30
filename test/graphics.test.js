@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import RAPIER from '@dimforge/rapier3d-compat'
+import { VehiclePhysics,fixedStep } from '../src/vehicle/VehiclePhysics.js'
+import { CockpitCamera } from '../src/vehicle/CockpitCamera.js'
 import { graphicsProfile } from '../src/assets.js'
 import { Headlights } from '../src/vehicle/model.js'
 import { Roadside } from '../src/world/Roadside.js'
@@ -27,7 +30,7 @@ test('reflectors receive world-space headlight directions and turn off with head
   assert.equal(lights.beams.strength.value,0)
 })
 
-test('the same five spots follow the closest lamps as the car moves',()=>{
+function fixture(world) {
   const samples=Array.from({length:300},(_,i)=>({
     p:new T.Vector3(0,0,-i*1.6),right:new T.Vector3(1,0,0),i,bend:0
   }))
@@ -38,7 +41,21 @@ test('the same five spots follow the closest lamps as the car moves',()=>{
     signs.add(mesh)
   }
   const scene=new T.Scene()
-  const road=new Roadside(scene,{samples},{signs,lantern:new T.Group()},{})
+  const lantern=new T.Group()
+  const assets={signs,lantern}
+  for(const name of ['City_lantern','Glass_Glass_color_0']) {
+    const mesh=new T.Mesh(new T.BoxGeometry())
+    mesh.name=name
+    lantern.add(mesh)
+  }
+  for(const prefix of ['Glass_','Flashlight_']) {
+    for(const map of ['BaseColor','Normal','Metallic','Roughness','Emissive'])assets[prefix+map]=new T.Texture()
+  }
+  return {scene,road:new Roadside(scene,{samples},assets,{},world)}
+}
+
+test('the same five spots follow the closest lamps as the car moves',()=>{
+  const {scene,road}=fixture()
   const pool=scene.children.filter(o=>o.isSpotLight)
   assert.equal(pool.length,5)
   for(const z of [-380,-12,-190]) {
@@ -47,4 +64,58 @@ test('the same five spots follow the closest lamps as the car moves',()=>{
     road.update(eye)
     assert.deepEqual(pool.map(l=>l.position.distanceTo(eye)),nearest)
   }
+})
+
+test('lamp trigger ignores slow contact then brakes once, goes dark and falls through the snow',async()=>{
+  await RAPIER.init()
+  const world=new RAPIER.World(new T.Vector3())
+  world.timestep=fixedStep
+  const {road}=fixture(world)
+  const lamp=road.lamps[0]
+  const p=new T.Vector3().setFromMatrixPosition(lamp.matrix)
+  const car=new VehiclePhysics(world,{at:()=>({p,i:0,rotation:new T.Quaternion()})})
+  road.update(p)
+  assert.ok(road.pool[0].position.equals(lamp.head))
+  const [pole,glass]=road.batches.slice(-3).map(b=>b.mesh.material)
+  assert.equal(pole.transparent,false)
+  assert.equal(pole.opacity,1)
+  assert.equal(pole.depthWrite,true)
+  assert.equal(pole.side,T.FrontSide)
+  assert.equal(glass.transparent,true)
+  assert.equal(glass.depthWrite,false)
+
+  car.body.setLinvel({x:0,y:0,z:-1},true)
+  world.step()
+  road.step(car,fixedStep)
+  assert.ok(lamp.sensor.isEnabled())
+  car.body.setLinvel({x:0,y:.2,z:-20},true)
+  world.step()
+  road.step(car,fixedStep)
+  road.update(p)
+  assert.ok(!lamp.sensor.isEnabled())
+  assert.ok(road.pool.every(l=>l.intensity>0 && !l.position.equals(lamp.head)))
+  const v=car.body.linvel()
+  assert.ok(Math.abs(v.z+14.4)<.01)
+  assert.ok(Math.abs(v.y-.2)<.001)
+  for(let i=0;i<60;i++)road.step(car,fixedStep)
+  assert.equal(car.body.linvel().z,v.z)
+  assert.ok(new T.Vector3(0,6,0).applyMatrix4(lamp.matrix).z<p.z-3)
+  for(let i=0;i<150;i++)road.step(car,fixedStep)
+  assert.ok(lamp.matrix.elements[13]<p.y-2)
+  assert.equal(road.falling.size,0)
+  world.free()
+})
+
+test('landscape cockpit has bounded FOV and damped eye motion',()=>{
+  const camera=new CockpitCamera()
+  for(const aspect of [1.4,16/9,844/390,2.5]) {
+    camera.resize(aspect)
+    assert.ok(camera.fov>=55 && camera.fov<=62)
+  }
+  const vehicle={body:{linvel:()=>({y:2})},accel:10,turnLoad:8,slip:1}
+  camera.follow(vehicle,1/60)
+  assert.ok(camera.position.z>.156 && camera.position.z<.158)
+  for(let i=0;i<100;i++)camera.follow(vehicle,1/60)
+  assert.ok(camera.position.y>.63 && camera.position.z<.171)
+  assert.ok(Math.abs(camera.rotation.y)<.05)
 })
