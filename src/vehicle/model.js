@@ -61,9 +61,9 @@ export class Headlights {
       strength:{value:0},beamColor:{value:this.lights[0].color}}
   }
 
-  update(mode) {
+  update(mode,volumetric=false) {
     const b=this.beams
-    this.haze.visible=mode!==0
+    this.haze.visible=mode!==0 && !volumetric
     this.haze.material.uniforms.gain.value=mode===2 ? .032 : .019
     this.lights.forEach((lamp,i)=>{
       lamp.map=mode===2?this.high:this.low

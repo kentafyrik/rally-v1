@@ -2,7 +2,7 @@ import * as T from 'three'
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { NightOutput } from './NightOutput.js'
 
 const modes={auto:'Авто',ultra:'Ultra',fps:'Плавность'}
 const caps=[2,2,2,2.5,3]
@@ -43,7 +43,7 @@ export class Quality {
   }
 }
 
-export function rendering(renderer,scene,camera,mobile,mode='auto') {
+export function rendering(renderer,scene,camera,mobile,mode='auto',lights) {
   const gl=renderer.getContext()
   const hdr=renderer.extensions.has('EXT_color_buffer_float') ||
     renderer.extensions.has('EXT_color_buffer_half_float')
@@ -63,9 +63,7 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
     rt.texture.type=target.texture.type
   }
   composer.addPass(bloom)
-  const output=new OutputPass()
-  // Output goes straight to the canvas. Reuse one MSAA scene buffer across frames.
-  output.needsSwap=false
+  const output=new NightOutput(camera,lights,target.texture.type)
   composer.addPass(output)
 
   const debug=new URLSearchParams(window.location.search).get('debug')==='1'
@@ -101,9 +99,12 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
     cssHeight=height
     const samples=quality.level>0?msaa:0
     const buffer=composer.readBuffer
-    if(buffer.samples!==samples) {
+    const mist=!!lights && quality.level>=2
+    if(buffer.samples!==samples || !!buffer.depthTexture!==mist) {
       buffer.dispose()
       buffer.samples=samples
+      buffer.resolveDepthBuffer=mist
+      buffer.depthTexture=mist?new T.DepthTexture(buffer.width,buffer.height):null
     }
     camera.resize(width/height)
     const dpr=Math.min(window.devicePixelRatio,caps[quality.level])

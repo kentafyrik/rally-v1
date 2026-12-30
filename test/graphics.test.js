@@ -35,10 +35,20 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
     setPixelRatio(value){this.ratio=value},
     setSize(w,h){this.size=[w*this.ratio,h*this.ratio]}
   }
-  const render=rendering(renderer,new T.Scene(),new CockpitCamera(),true)
+  const {road}=fixture()
+  const lights=new Headlights(new T.Group())
+  const render=rendering(renderer,new T.Scene(),new CockpitCamera(),true,'auto',
+    {...lights.beams,...road.lighting})
   function check(width,height) {
     render(1/30)
     assert.deepEqual(renderer.size,[width,height])
+    const output=composer.passes.at(-1)
+    assert.equal(output.needsSwap,false)
+    assert.deepEqual([output.mist.width,output.mist.height],[Math.ceil(width/4),Math.ceil(height/4)])
+    assert.equal(output.quad.material.uniforms.lampColor,road.lighting.lampColor)
+    assert.equal(output.quad.material.uniforms.strength,lights.beams.strength)
+    assert.equal(composer.readBuffer.resolveDepthBuffer,render.quality.level>=2)
+    assert.equal(composer.readBuffer.depthTexture instanceof T.DepthTexture,render.quality.level>=2)
     for(const target of [composer.readBuffer,composer.writeBuffer]) {
       assert.deepEqual([target.width,target.height],renderer.size)
       assert.equal(target.texture.type,T.HalfFloatType)
@@ -180,6 +190,9 @@ test('reflectors receive world-space headlight directions and turn off with head
   assert.ok(brightness(lights.low,64)>brightness(lights.low,40))
   assert.ok(lights.haze.material.uniforms.gain.value>lowGlow)
   assert.ok(lights.beams.reach.value>low)
+  lights.update(2,true)
+  assert.equal(lights.haze.visible,false)
+  assert.ok(lights.beams.strength.value>0)
   lights.update(0)
   assert.equal(lights.beams.strength.value,0)
   assert.equal(lights.haze.visible,false)

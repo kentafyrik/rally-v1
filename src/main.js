@@ -68,7 +68,8 @@ async function start() {
   })
   const override=new URLSearchParams(window.location.search).get('quality')
   if(['auto','ultra','fps'].includes(override))input.config.quality=override
-  const render=rendering(renderer,scene,camera,mobile,input.config.quality)
+  const render=rendering(renderer,scene,camera,mobile,input.config.quality,
+    {...headlights.beams,...roadside.lighting})
   const configure=()=>render.configure(input.config.quality,input.config.fps==='on')
   configure()
   input.form.addEventListener('submit',configure)
@@ -110,7 +111,7 @@ async function start() {
     const limit=vehicle.setup.maxRoll
     if(Math.abs(roll)>limit)car.rotateZ(Math.sign(roll)*limit-roll)
     camera.follow(vehicle,dt)
-    headlights.update(state.lights)
+    headlights.update(state.lights,render.quality.level>=2)
     roadside.update(car.position)
     interior.update(vehicle,state.wipers,dt,input.config.angle,state.lights)
     weather.update(dt,car,vehicle,camera)
