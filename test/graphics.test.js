@@ -27,6 +27,8 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
   const renderer={
     getContext:()=>({getInternalformatParameter:()=>new Int32Array([8,4,2])}),
     extensions:{has:()=>true},
+    domElement:{clientWidth:844,clientHeight:390},
+    render:t.mock.fn(),
     ratio:1,
     getPixelRatio(){return this.ratio},
     setPixelRatio(value){this.ratio=value},
@@ -49,6 +51,7 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
   assert.equal(composer.passes[1].enabled,false)
   for(let i=0;i<120;i++)render(1/30)
   assert.equal(composer.readBuffer.samples,0)
+  assert.ok(renderer.render.mock.callCount()>0)
   render.configure('ultra',false)
   check(2532,1170)
   assert.equal(composer.readBuffer.samples,4)
@@ -56,8 +59,47 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
   check(2532,1170)
   render.configure('auto',false)
   Object.assign(window,{innerWidth:390,innerHeight:844})
+  Object.assign(renderer.domElement,{clientWidth:390,clientHeight:844})
   window.dispatchEvent(new Event('resize'))
   check(780,1688)
+})
+
+test('landscape uses the canvas layout even if the window still reports portrait width',t=>{
+  let layoutChanged
+  const canvas={clientWidth:844,clientHeight:336}
+  globalThis.window=Object.assign(new EventTarget(),{
+    innerWidth:390,innerHeight:336,devicePixelRatio:3,location:{search:''},
+    ResizeObserver:class {
+      constructor(callback){layoutChanged=callback}
+      observe(target){assert.equal(target,canvas)}
+    }
+  })
+  t.after(()=>{delete globalThis.window})
+  const camera=new CockpitCamera()
+  const renderer={
+    domElement:canvas,extensions:{has:()=>true},
+    getContext:()=>({getInternalformatParameter:()=>[4]}),
+    ratio:1,getPixelRatio(){return this.ratio},
+    setPixelRatio(value){this.ratio=value},
+    setSize(w,h){canvas.width=w*this.ratio;canvas.height=h*this.ratio},
+    render:t.mock.fn()
+  }
+  const render=rendering(renderer,new T.Scene(),camera,true,'fps')
+  const check=(w,h)=>{
+    render(1/60)
+    assert.deepEqual([canvas.width,canvas.height],[w*2,h*2])
+    assert.equal(camera.aspect,w/h)
+  }
+  check(844,336)
+  canvas.clientWidth=390
+  canvas.clientHeight=664
+  layoutChanged()
+  check(390,664)
+  canvas.clientWidth=844
+  canvas.clientHeight=336
+  // A missed resize callback must also recover at the next FPS sample.
+  for(let i=0;i<65;i++)render(1/60)
+  check(844,336)
 })
 
 test('auto ignores short dips and waits before restoring quality',()=>{
@@ -90,10 +132,10 @@ test('FPS uses wall time, resets after pause and supports devices without HDR or
   t.mock.method(EffectComposer.prototype,'render',function(){buffer=this.readBuffer})
   const renderer={
     getContext:()=>({getInternalformatParameter:()=>new Int32Array()}),
-    extensions:{has:()=>false},ratio:1,domElement:{},
+    extensions:{has:()=>false},ratio:1,domElement:{clientWidth:844,clientHeight:336},
     getPixelRatio(){return this.ratio},
     setPixelRatio(value){this.ratio=value},
-    setSize(w,h){this.domElement={width:w*this.ratio,height:h*this.ratio}}
+    setSize(w,h){this.domElement.width=w*this.ratio;this.domElement.height=h*this.ratio}
   }
   const render=rendering(renderer,new T.Scene(),new CockpitCamera(),true,'ultra')
   render(0)

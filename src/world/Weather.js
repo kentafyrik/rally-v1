@@ -82,6 +82,8 @@ function particles(scene,sprite,size,count) {
     void main(){
       float alpha=texture2D(sprite,gl_PointCoord).a;
       gl_FragColor=vec4(.84,.91,1.,opacity*alpha);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`
   }))
   points.frustumCulled=false

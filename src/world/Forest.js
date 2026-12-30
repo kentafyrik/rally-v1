@@ -34,6 +34,7 @@ function frost(material) {
 
 function batches(scene,source) {
   const groups=new Map()
+  const bounds=new Map()
   const treated=new Set()
   source.traverse(node=>{
     if (!node.isMesh) return
@@ -42,6 +43,10 @@ function batches(scene,source) {
       treated.add(node.material)
     }
     const id=node.name.slice(0,6)
+    const tree=Number(id[3])
+    if(!bounds.has(tree))bounds.set(tree,new T.Box3())
+    node.geometry.computeBoundingBox()
+    bounds.get(tree).union(node.geometry.boundingBox)
     const mesh=new T.InstancedMesh(node.geometry,node.material,400)
     mesh.frustumCulled=false
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -50,7 +55,7 @@ function batches(scene,source) {
     if(!groups.has(id)) groups.set(id,[])
     groups.get(id).push(mesh)
   })
-  return {groups,foliage:treated}
+  return {groups,bounds,foliage:treated}
 }
 
 export class Forest {
@@ -85,7 +90,9 @@ export class Forest {
       }
       return row
     })
-    this.direction=new T.Vector3()
+    this.viewProjection=new T.Matrix4()
+    this.frustum=new T.Frustum()
+    this.box=new T.Box3()
     this.eye=new T.Vector3()
   }
 
@@ -98,10 +105,10 @@ export class Forest {
         material.needsUpdate=true
       }
     }
-    const dir=camera.getWorldDirection(this.direction)
     const p=camera.getWorldPosition(this.eye)
+    this.viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse)
+    this.frustum.setFromProjectionMatrix(this.viewProjection)
     for(const group of this.groups.values()) for(const m of group) m.count=0
-    const halfWidth=camera.aspect*Math.tan(T.MathUtils.degToRad(camera.fov/2))
     const economy=levelOfDetail===0
     const distance=economy?68:this.mobile?84:111
     const closest=levelOfDetail>=4?18:levelOfDetail>=2?12:0
@@ -110,17 +117,21 @@ export class Forest {
       for(const {id,matrix,depth} of this.rows[this.track.at(index+k).i]) {
         const e=matrix.elements,x=e[12]-p.x,z=e[14]-p.z
         const d2=x*x+z*z
-        const ahead=x*dir.x+z*dir.z
-        if (d2>distance*distance || ahead < -5) continue
-        if (Math.abs(x*dir.z-z*dir.x) > (ahead+6)*halfWidth+5) continue
+        if (d2>distance*distance) continue
         if (depth>2 && d2>(this.mobile?28:49)**2 && depth%2) continue
         if (economy ? depth>3 : this.mobile && depth>4) continue
+        // Three only culls the batch as a whole. Test each tree, including its
+        // crown and all LODs, before uploading its instance matrix.
+        this.box.copy(this.bounds.get(id)).applyMatrix4(matrix)
+        if(!this.frustum.intersectsBox(this.box))continue
         // Reserve costly close geometry for the illuminated first row.
         let level
         if(this.mobile) {
+          const detailed=depth===0 ? (economy?16:23) : (economy?10:13)
+          const billboard=depth===0 ? (economy?30:40) : (economy?17:26)
           level=depth===0 && id<7 && d2<closest*closest ? 0 :
-            d2<(depth===0?23:13)**2 ? 1:2
-          if(id<7 && d2>(depth===0?40:26)**2)level=3
+            d2<detailed*detailed ? 1:2
+          if(id<7 && d2>billboard*billboard)level=3
         } else {
           level=!economy && d2<28**2 ? 0 : d2<55**2 ? 1:2
         }

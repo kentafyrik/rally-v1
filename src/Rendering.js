@@ -51,7 +51,8 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
   const depth=gl.getInternalformatParameter(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,gl.SAMPLES)??[]
   const msaa=Math.max(0,...counts.filter(n=>n<=4 && depth.includes(n)))
   const quality=new Quality(mobile,mode)
-  const target=new T.WebGLRenderTarget(window.innerWidth,window.innerHeight,{
+  const canvas=renderer.domElement
+  const target=new T.WebGLRenderTarget(canvas.clientWidth,canvas.clientHeight,{
     format:T.RGBAFormat,type:hdr?T.HalfFloatType:T.UnsignedByteType,resolveDepthBuffer:false
   })
   const composer=new EffectComposer(renderer,target)
@@ -69,12 +70,12 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
 
   const debug=new URLSearchParams(window.location.search).get('debug')==='1'
   let meter,elapsed=0,frames=0,fps=0,warmup=true
+  let cssWidth=0,cssHeight=0,resizePending=false
   function report() {
     if(!meter || meter.hidden)return
-    const canvas=renderer.domElement
     const line=`${fps||'…'} FPS · ${modes[quality.mode]}`
     meter.textContent=debug ? line+` · MSAA ${composer.readBuffer.samples}× · ${mobile?'mobile':'desktop'}\n`+
-      `DPR ${renderer.getPixelRatio()} (device ${window.devicePixelRatio}) · ${canvas.width}×${canvas.height}` : line
+      `DPR ${renderer.getPixelRatio()} (device ${window.devicePixelRatio}) · ${cssWidth}×${cssHeight} → ${canvas.width}×${canvas.height}` : line
   }
   function showMeter(enabled) {
     if(enabled && !meter) {
@@ -91,7 +92,13 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
     quality.reset()
   }
   function resize() {
-    const {innerWidth:width,innerHeight:height,devicePixelRatio}=window
+    resizePending=false
+    // Safari can report the old portrait innerWidth during rotation.
+    // Camera and buffers must both follow the size actually laid out by CSS.
+    const width=canvas.clientWidth,height=canvas.clientHeight
+    if(!width || !height)return
+    cssWidth=width
+    cssHeight=height
     const samples=quality.level>0?msaa:0
     const buffer=composer.readBuffer
     if(buffer.samples!==samples) {
@@ -99,7 +106,7 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
       buffer.samples=samples
     }
     camera.resize(width/height)
-    const dpr=Math.min(devicePixelRatio,caps[quality.level])
+    const dpr=Math.min(window.devicePixelRatio,caps[quality.level])
     if(renderer.getPixelRatio()!==dpr)renderer.setPixelRatio(dpr)
     renderer.setSize(width,height,false)
     composer.setPixelRatio(renderer.getPixelRatio())
@@ -109,6 +116,11 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
     if(mobile)bloom.setSize(width*dpr*.5,height*dpr*.5)
     resetTiming()
     report()
+  }
+  function syncSize() {
+    resizePending=false
+    if(canvas.clientWidth!==cssWidth || canvas.clientHeight!==cssHeight ||
+       renderer.getPixelRatio()!==Math.min(window.devicePixelRatio,caps[quality.level]))resize()
   }
   function measure(dt) {
     if(warmup) {
@@ -124,12 +136,17 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
     const last=quality.level
     quality.measure(fps,window.devicePixelRatio)
     if(quality.level!==last)resize()
-    else report()
+    else {
+      syncSize()
+      report()
+    }
   }
   function render(dt) {
     // Resizing clears the canvas, so perform it before drawing this frame.
+    if(resizePending)syncSize()
     measure(dt)
-    composer.render(dt)
+    if(!bloom.enabled && !composer.readBuffer.samples)renderer.render(scene,camera)
+    else composer.render(dt)
   }
   render.configure=(next,showFps)=>{
     if(next!==quality.mode) {
@@ -143,6 +160,10 @@ export function rendering(renderer,scene,camera,mobile,mode='auto') {
   render.samples=()=>composer.readBuffer.samples
   resize()
   showMeter(debug)
-  window.addEventListener('resize',resize)
+  const scheduleResize=()=>{resizePending=true}
+  window.addEventListener('resize',scheduleResize)
+  window.addEventListener('pageshow',scheduleResize)
+  window.visualViewport?.addEventListener('resize',scheduleResize)
+  if(window.ResizeObserver)new window.ResizeObserver(scheduleResize).observe(canvas)
   return render
 }
