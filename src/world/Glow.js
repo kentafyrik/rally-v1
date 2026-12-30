@@ -32,7 +32,12 @@ export class Glow extends T.InstancedMesh {
           float r2=dot(radial,radial);
           float core=exp2(-180.*r2);
           float mist=exp2(-6.*r2)*(1.-smoothstep(.5,1.,r2));
-          gl_FragColor=vec4(lightColor,gain*fade*mix(mist,core,.55));
+          float alpha=gain*fade*mix(mist,core,.55);
+          // Direct canvas rendering blends after the sRGB transfer.
+          #ifdef TONE_MAPPING
+            alpha=.62*sqrt(alpha)+1.3*alpha;
+          #endif
+          gl_FragColor=vec4(lightColor,alpha);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`

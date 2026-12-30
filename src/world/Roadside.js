@@ -237,8 +237,10 @@ export class Roadside {
     this.pool.forEach((light,i)=>{
       const lamp=this.lamps[i]
       light.intensity=lamp?.lit ? lampIntensity:0
-      if(!light.intensity)light.color.set(0)
-      if(!light.intensity)return
+      if(!light.intensity) {
+        light.color.set(0)
+        return
+      }
       light.color.copy(lamp.color)
       light.position.copy(lamp.head)
       light.target.position.copy(lamp.target)

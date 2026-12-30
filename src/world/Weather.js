@@ -106,8 +106,11 @@ function snowfall(scene,mobile,sprite,beams,lighting) {
       uniform sampler2D sprite;
       varying vec4 flake;
       void main(){
-        float a=texture2D(sprite,gl_PointCoord).a;
-        gl_FragColor=vec4(flake.rgb,flake.a*a);
+        float a=flake.a*texture2D(sprite,gl_PointCoord).a;
+        #ifdef TONE_MAPPING
+          a=min(.48,a*2.6);
+        #endif
+        gl_FragColor=vec4(flake.rgb,a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`
