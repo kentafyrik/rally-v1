@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { filtered, noiseField, randomSequence, snowSprite } from './textures.js'
+import { filtered, noiseField, randomSequence } from './textures.js'
 import { SnowTrail } from './SnowTrail.js'
 
 function skyDome(scene) {
@@ -48,7 +48,7 @@ function skyDome(scene) {
 
 // Draw all three depth bands together. World-space wind plus camera motion gives
 // parallax at driving speed without streaming thousands of positions every frame.
-function snowfall(scene,mobile,sprite,beams,lighting) {
+function snowfall(scene,mobile,beams,lighting) {
   const random=randomSequence(731)
   const seeds=[],layers=[]
   function layer(count,near,far,size,alpha) {
@@ -63,7 +63,7 @@ function snowfall(scene,mobile,sprite,beams,lighting) {
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
-  const uniforms={...beams,...lighting,sprite:{value:sprite},elapsed:{value:0},pixels:{value:1},
+  const uniforms={...beams,...lighting,elapsed:{value:0},pixels:{value:1},
     lastView:{value:new T.Matrix4()},frameTime:{value:0}}
   const snow=new T.Points(geo,new T.ShaderMaterial({
     transparent:true,depthTest:true,depthWrite:false,uniforms,
@@ -122,14 +122,16 @@ function snowfall(scene,mobile,sprite,beams,lighting) {
         flake.a*=inversesqrt(1.+.34*trail/width);
       }`,
     fragmentShader:`
-      uniform sampler2D sprite;
       varying vec4 flake;
       varying vec3 streak;
       void main(){
         vec2 q=(gl_PointCoord-.5)*vec2(2.,-2.)*streak.z;
         vec2 uv=vec2(dot(q,streak.xy),dot(q,vec2(-streak.y,streak.x)));
         uv.x-=clamp(uv.x,1.-streak.z,streak.z-1.);
-        float a=flake.a*texture2D(sprite,.5+.5*uv).a;
+        // Analytic falloff stays round even when a flake is only two
+        // pixels wide and a sprite's coarsest mip would fill the whole quad.
+        float edge=max(0.,1.-dot(uv,uv));
+        float a=flake.a*edge*edge;
         #ifdef TONE_MAPPING
           a=min(.48,a*2.6);
         #endif
@@ -154,8 +156,7 @@ export class Weather {
     moon.position.set(30,60,-40)
     scene.add(moon)
     this.sky=skyDome(scene)
-    const sprite = filtered(new T.CanvasTexture(snowSprite()))
-    this.snow=snowfall(scene,mobile,sprite,beams,lighting)
+    this.snow=snowfall(scene,mobile,beams,lighting)
     this.trail=new SnowTrail(mobile,beams,lighting)
     scene.add(this.trail)
     this.previousView=new T.Matrix4()

@@ -37,9 +37,9 @@ async function start() {
   const vehicle=new VehiclePhysics(world,track)
   const car=new T.Group()
   scene.add(car)
-  const interior=new CarInterior(car,assets.bmw,anisotropy)
   const headlights=new Headlights(car)
   const roadside=new Roadside(scene,track,assets,headlights.beams,world)
+  const interior=new CarInterior(car,assets.bmw,anisotropy,roadside.lighting)
   const weather=new Weather(scene,mobile,headlights.beams,roadside.lighting)
   const hud=new Hud(track)
   const state={lights:1,wipers:false,audio}

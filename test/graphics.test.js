@@ -385,3 +385,50 @@ test('spray rises from real tyre contacts, lingers in world space and decays wit
   assert.ok(geo.instanceCount>60 && geo.instanceCount<=geo.attributes.centre.count)
   assert.ok(geo.attributes.shape.array.every(Number.isFinite))
 })
+
+test('front tyres push snow ahead only when ploughing into a deep bank at speed',async()=>{
+  const { SnowTrail }=await import('../src/world/SnowTrail.js')
+  function fastest(front,snowDepth,forwardSpeed) {
+    const trail=new SnowTrail(false,{},{})
+    const wheel={front,mount:{x:.75},point:new T.Vector3(),spray:1,snowDepth,omega:45,slipAngle:0}
+    const vehicle={wheels:[wheel],forwardSpeed}
+    const car=new T.Group()
+    for(let i=0;i<60;i++)trail.update(1/60,car,vehicle)
+    return Math.max(...trail.streams[0].pool.map(f=>-f.v.z))
+  }
+  assert.ok(fastest(true,.65,18)>12)
+  assert.ok(fastest(true,0,18)<3)
+  assert.ok(fastest(false,.65,18)<3)
+  assert.ok(fastest(true,.65,0)<=0)
+})
+
+test('wipers clean the swept arc, retain edge drops and finish the return stroke after switching off',async t=>{
+  const { Windshield }=await import('../src/vehicle/Windshield.js')
+  const previous=globalThis.document
+  t.after(()=>{globalThis.document=previous})
+  globalThis.document={createElement:()=>{
+    const canvas={}
+    const noop=()=>{}
+    const ctx={canvas,createImageData:(w,h)=>({data:new Uint8ClampedArray(w*h*4)}),
+      createRadialGradient:()=>({addColorStop:noop}),putImageData:noop,translate:noop,scale:noop,
+      beginPath:noop,arc:noop,ellipse:noop,fill:noop,stroke:noop,save:noop,restore:noop,
+      fillRect:noop,clearRect:noop,drawImage:noop,setTransform:noop}
+    canvas.getContext=()=>ctx
+    return canvas
+  }}
+  const glass=new Windshield(new T.Group(),1,{})
+  const vehicle={speed:0,bank:0,slip:0}
+  const drop=(x,y)=>({x,y,age:0,r:.005,stick:.35})
+  const centre=drop(-.34,.27),corner=drop(.66,.72)
+  glass.drops.push(centre,corner)
+  for(let i=0;i<28;i++)glass.update(1/60,true,vehicle,1)
+  assert.ok(!glass.drops.includes(centre))
+  assert.ok(glass.drops.includes(corner))
+  assert.ok(glass.velocity>0)
+  for(let i=0;i<65;i++)glass.update(1/60,false,vehicle,1)
+  assert.equal(glass.velocity,0)
+  assert.ok(glass.arms.every(arm=>Math.abs(arm.rotation.z-.018)<1e-6))
+  assert.ok(glass.streaks.length>0)
+  for(let i=0;i<30;i++)glass.update(1/60,false,vehicle,1)
+  assert.equal(glass.streaks.length,0)
+})

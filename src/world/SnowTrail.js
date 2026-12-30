@@ -98,7 +98,8 @@ export class SnowTrail extends T.Mesh {
         const w=vehicle.wheels[i]
         const depth=T.MathUtils.smoothstep(w.snowDepth,.02,.55)
         const spray=w.spray*(.72+.28*depth)
-        carry[i]+=dt*this.rate*spray*(k?52:15)
+        const plough=w.front ? depth*T.MathUtils.smoothstep(vehicle.forwardSpeed,3,12):0
+        carry[i]+=dt*this.rate*spray*(k?52:15)*(1+plough)
         while(carry[i]>=1) {
           carry[i]--
           const f=pool[this.streams[k].cursor++%pool.length]
@@ -109,6 +110,12 @@ export class SnowTrail extends T.Mesh {
           const kick=-Math.sign(w.omega)*random()*(2+3*spray)
           f.v.set(0,lift,0).addScaledVector(right,side)
             .addScaledVector(forward,kick+vehicle.forwardSpeed*(k ? .24:.12))
+          // The leading tyres push a bow wave over a deep bank. The airborne
+          // powder then slows under drag and the car drives through it.
+          if(plough>0 && random()<.7*plough) {
+            f.v.addScaledVector(forward,vehicle.forwardSpeed+3+random()*4)
+            f.v.y+=1.7*plough
+          }
           f.life=1
           f.decay=k?1.32:.39+.18*random()
           f.size=k?-.025-random()*.065:(1.4+random()+depth)*(.65+spray)

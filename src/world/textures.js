@@ -1,6 +1,6 @@
 import * as T from 'three'
 
-// Shared by the airborne points and the flakes melting on the windshield.
+// Cached soft flake for the windshield's 2D film.
 let sprite
 export function snowSprite() {
   if(sprite)return sprite
