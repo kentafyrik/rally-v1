@@ -103,6 +103,7 @@ export class Track {
     }
     const road = [1.7,3.3,bankStart]
     const extent = 19
+    const snowpack = powderDepth(bankEdge,1)
     const half = [.76,1.68,bankStart,4.81,4.98,5.15,5.33,5.52,5.74,5.96,6.2,bankCrest,6.8,7.15,bankEdge,9,12,extent]
     const symmetric = xs => [...xs.map(x=>-x).reverse(),0,...xs]
     const offsets = symmetric(half)
@@ -126,26 +127,27 @@ export class Track {
         const side = Math.sign(x)
         const edge = Math.abs(x)
         const shoulder = T.MathUtils.smoothstep(edge,bankStart,bankCrest)
-        const toe=T.MathUtils.smoothstep(edge,bankStart,5.34)
-        const lip=toe*(1-T.MathUtils.smoothstep(edge,5.52,bankCrest))
-        // Two scales of plough debris break the smooth shoulder silhouette.
-        const crest=.36+.17*Math.sin(.34*j+side)+.13*Math.sin(.86*j+3*side)
-        const debris=.105*Math.sin(j*2.4+x*6)+.065*Math.cos(j*1.55+x*14)
-        const ripple=.046*Math.sin(j*.19+side)+.022*Math.sin(j*.73+x)
-        const shelf=lip*crest+debris*(1-shoulder)*T.MathUtils.smoothstep(edge,bankStart,4.98)
+        // The plough pushes intermittent heaps onto the forest snowpack.
+        // Taper the entire heap on both sides so its silhouette rises and
+        // falls instead of ending in a raised, continuous shelf.
+        const toe=T.MathUtils.smoothstep(edge,bankStart,6)
+        const mound=toe*(1-T.MathUtils.smoothstep(edge,6,bankEdge))
+        const pile=.27+.15*Math.sin(.49*j+1.22*side)+.12*Math.sin(.95*j-3.4*side)+.09*Math.cos(1.31*j+side)
+        const debris=.025*Math.sin(j*2.4+x*5)+.017*Math.cos(j*1.55+x*8)
+        const ripple=.022*Math.sin(j*.19+side)+.015*Math.sin(j*.73+x)
+        const snow=shoulder*(snowpack+ripple)+mound*(pile+debris)
         const drift=.31*Math.sin(.14*j+side)+.22*Math.sin(.54*j+side*4)
         const lane=edge<bankStart ? centre : 0
         const shift=side*drift*T.MathUtils.smoothstep(edge,1.68,bankStart)*(1-shoulder)
         const across=x+lane+shift
-        const cut=edge===.76 ? -.037-.009*Math.sin(.64*j+x) : 0
+        const cut=edge===.76 ? -.017-.011*Math.sin(.64*j+x) : 0
         const v=s.p.clone().addScaledVector(s.right,across)
-        v.y+=powderDepth(edge,shoulder)+shelf+shoulder*ripple+roadTexture(j,x)+cut
+        v.y+=snow+roadTexture(j,x)+cut
         positions.push(v.x,v.y,v.z)
         uv.push(.5+x/(2*bankStart),distance)
         profile.push(across,centre)
         const shade=1-.52*T.MathUtils.smoothstep(edge,6,10)
-          -.11*toe*(1-shoulder)-.23*(1-toe)*T.MathUtils.smoothstep(edge,3.96,bankStart)
-          +.86*debris*lip
+          -.08*(1-toe)*T.MathUtils.smoothstep(edge,3.96,bankStart)+.65*debris*mound
         colors.push(shade,shade,shade)
       })
       // Measure U along each bank face. A horizontal projection would smear

@@ -67,14 +67,14 @@ function scattering(camera,lights,depth) {
           if(fade>0.){
             float shaft=volume(offset+vec3(0.,2.4,0.),ray,vec3(5.6,7.8,5.6),depth);
             float veil=volume(offset+vec3(0.,4.8,0.),ray,vec3(13.,5.,13.),depth);
-            fog+=lampColor[i]*fade*(.137*shaft+.018*veil);
+            fog+=lampColor[i]*fade*(.215*shaft+.04*veil);
           }
         }
         if(strength>0.){
           float high=smoothstep(1.,1.55,strength);
           float nearBeam=volume(beamEye-vec3(0.,0.,10.),beamRay,vec3(4.8,1.35,9.),depth);
           float farBeam=volume(beamEye-vec3(0.,.25,21.+high*9.),beamRay,vec3(7.,2.1,18.+high*7.),depth);
-          fog+=beamColor*strength*(.032*nearBeam+.069*farBeam);
+          fog+=beamColor*strength*(.05*nearBeam+.10*farBeam);
         }
         // Mist comes from local light volumes only. Never mix a blurred
         // copy of the road into its own colour across the whole screen.
@@ -136,8 +136,8 @@ export class NightOutput extends OutputPass {
         }
         vec3 col=gl_FragColor.rgb;
         float luma=dot(col,vec3(.2126,.7152,.0722));
-        col*=mix(vec3(.99,1.,1.05),vec3(1.026,1.,.995),smoothstep(.012,.21,luma));
-        col=mix(col,vec3(luma),.032+.09*smoothstep(.5,2.,luma));
+        col*=mix(vec3(1.03,1.02,1.02),vec3(1.047,1.,.964),smoothstep(.012,.21,luma));
+        col=mix(col,vec3(luma),.016+.06*smoothstep(.75,2.5,luma));
         col/=1.+.065*max(0.,luma-.65);
         vec2 lens=vUv-.5;
         gl_FragColor.rgb=col*(1.03-.56*dot(lens,lens));`)

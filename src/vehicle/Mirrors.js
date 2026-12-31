@@ -1,5 +1,8 @@
 import * as T from 'three'
 
+// The rear glass, shell and hanger move together with the raised headliner.
+export const mirrorLift=.072
+
 // The three pieces of glass in the baked cabin share a material. Intersect
 // a rear-facing ray with the local road plane, lit by the real lamp pool.
 // Only fragments inside the mirrors pay for the reflection.
@@ -18,7 +21,7 @@ export class Mirrors extends T.ShaderMaterial {
         void main(){
           float side=abs(position.x)>.5 ? -sign(position.x):0.;
           // Mirror coordinates in the unrotated cabin mesh.
-          pane=side==0. ? vec2(-position.x/.116,(position.y-1.167)/.027)
+          pane=side==0. ? vec2(-position.x/.116,(position.y-${1.167+mirrorLift})/.027)
                          : vec2((-position.x-side*.829)/.065,(position.y-.951)/.044);
           depth=.158-.137*pane.y;
           vec3 ray=vec3(-.41*side-pane.x*.42,0.,-1.);

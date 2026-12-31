@@ -79,7 +79,7 @@ export function dialMaterial(geometry,anisotropy) {
   const map=filtered(new T.CanvasTexture(canvas),anisotropy)
   map.flipY=false
   map.colorSpace=T.SRGBColorSpace
-  return new T.MeshBasicMaterial({map,color:new T.Color(2.15,1.5,1.05)})
+  return new T.MeshBasicMaterial({map,color:new T.Color(2.25,1.14,.84)})
 }
 
 function disc(c,x,y,r,color) {
@@ -208,11 +208,11 @@ export function installConsole(parent,casing) {
     faces.push(face.applyMatrix4(pose))
     return pose
   }
-  const pod=panel(.07,.319,-.314,-.28,.192,.064,.064,512,256)
-  panel(.07,.211,-.293,0,.177,.118,.06,0,512)
+  const pod=panel(.051,.339,-.314,-.28,.192,.064,.064,512,256)
+  panel(.051,.231,-.293,0,.177,.118,.06,0,512)
   part(parent,mergeGeometries(shells),casing)
   part(parent,mergeGeometries(faces),new T.MeshBasicMaterial({
-    map:consoleMap(),color:new T.Color(2.05,1.46,1.05)
+    map:consoleMap(),color:new T.Color(2.05,1.14,.85)
   }))
   for(const g of [...faces,...shells])g.dispose()
 

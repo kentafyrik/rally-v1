@@ -33,9 +33,9 @@ function skyDome(scene) {
       vec3 view=normalize(dir);
       float h=max(0.,view.y);
       vec3 tex=texture2D(clouds,vec2(atan(view.x,-view.z)*.15915+.5,sqrt(h))).rgb;
-      vec3 tint=vec3(.34,.59,1.);
-      vec3 col=mix(haze,vec3(.002,.005,.018),smoothstep(0.,.65,h));
-      col+=tint*(.05*tex.g*tex.g+.44*pow(max(0.,tex.r-tex.g),2.));
+      vec3 tint=vec3(.53,.64,.82);
+      vec3 col=mix(haze,vec3(.003,.005,.008),smoothstep(0.,.65,h));
+      col+=tint*(.028*tex.g*tex.g+.12*pow(max(0.,tex.r-tex.g),2.));
       gl_FragColor=vec4(mix(haze,col,smoothstep(.0,.11,h)),1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
@@ -57,9 +57,9 @@ function snowfall(scene,mobile,beams,lighting,motion) {
       layers.push(near,far,size*(.64+.72*random()),alpha*(.55+.45*random()))
     }
   }
-  layer(mobile?4600:7600,7,48,.066,.32) // dust
-  layer(mobile?2950:4200,1.7,17,.034,.35) // falling snow
-  layer(mobile?85:132,1.05,5.8,.061,.145) // defocused foreground
+  layer(mobile?4600:7600,7,48,.072,.31) // dust
+  layer(mobile?2950:4200,1.7,17,.031,.24) // falling snow
+  layer(mobile?85:132,1.05,5.8,.055,.115) // defocused foreground
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
@@ -78,7 +78,7 @@ function snowfall(scene,mobile,beams,lighting,motion) {
       varying vec4 flake;
       void main(){
         float range=band.y;
-        vec3 volume=vec3(1.7*range,min(14.,range*.54),1.7*range);
+        vec3 volume=vec3(1.7*range,min(11.,range*.48),1.55*range);
         vec3 forward=-vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
         vec3 center=cameraPosition+forward*range*.36;
         vec3 wind=vec3(1.5+position.y*1.8,-1.1-position.z*1.5,1.+position.x);
@@ -104,7 +104,7 @@ function snowfall(scene,mobile,beams,lighting,motion) {
           beam=max(beam,cone*(1.-smoothstep(.35*reach,reach,length(ray))));
         }
         beam=min(1.,beam*strength);
-        vec3 light=vec3(.40,.45,.52)+beam*beamColor*.82;
+        vec3 light=vec3(.32,.37,.44)+beam*beamColor*.82;
         for(int i=0;i<5;i++){
           vec3 d=world-lampPosition[i];
           float pool=1.-smoothstep(4.,190.,dot(d,d));
@@ -118,8 +118,8 @@ function snowfall(scene,mobile,beams,lighting,motion) {
         vec3 old=(lastView*vec4(world-wind*frameTime,1.)).xyz;
         vec2 motion=p.xy/depth-old.xy/max(.1,-old.z);
         float dist=length(motion);
-        float trail=frameTime>0. ? dist*.5*pixels*projectionMatrix[1][1]*.009/frameTime : 0.;
-        trail=min(trail,min(pixels*.031,width*4.6));
+        float trail=frameTime>0. ? dist*.5*pixels*projectionMatrix[1][1]*.0042/frameTime : 0.;
+        trail=min(trail,min(pixels*.018,width*1.8));
         gl_PointSize=width+trail;
         streak=vec3(dist>.00001?motion/dist:vec2(1.,0.),gl_PointSize/width);
         flake.a*=inversesqrt(1.+.34*trail/width);
@@ -153,9 +153,9 @@ function snowfall(scene,mobile,beams,lighting,motion) {
 export class Weather {
   constructor(scene,mobile,beams,lighting) {
     scene.background = new T.Color('#101a29')
-    scene.fog = new T.FogExp2('#141e30',.0165)
-    scene.add(new T.HemisphereLight(0xd5e6ff,0x6b645e,.18))
-    const moon = new T.DirectionalLight(0xc4daf7,.105)
+    scene.fog = new T.FogExp2('#181e26',.018)
+    scene.add(new T.HemisphereLight(0xe3e9f1,0x787778,.205))
+    const moon = new T.DirectionalLight(0xcbd8ec,.11)
     moon.position.set(30,60,-40)
     scene.add(moon)
     this.sky=skyDome(scene)

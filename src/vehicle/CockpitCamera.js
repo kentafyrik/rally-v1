@@ -1,7 +1,7 @@
 import * as T from 'three'
 
 // Local chassis coordinates. The wheel centre is at (-.381, .3534, -.227).
-const eye=new T.Vector3(-.36,.586,.337)
+const eye=new T.Vector3(-.364,.632,.25)
 const {clamp,smoothstep,degToRad}=T.MathUtils
 
 // Exact critically damped spring for a constant target over a frame.
@@ -49,11 +49,12 @@ export class CockpitCamera extends T.PerspectiveCamera {
     const slip=(vehicle.slip+lead)*smoothstep(Math.abs(vehicle.slip),.025,.13)
     const look=this.look(moving*clamp(slip*1.08,-.54,.54),dt)
     const heave=this.heave(clamp(-vehicle.body.linvel().y*.009,-.015,.015),dt)
+    const cruise=smoothstep(speed,4,26)
     this.position.copy(eye)
     this.position.x-=sway*.008
     this.position.y+=heave
-    this.position.z+=surge*.0048
-    this.rotation.set(-.155+surge*.004,-look,degToRad(.66)*sway,'YXZ')
+    this.position.z+=surge*.0048+.03*cruise
+    this.rotation.set(-.116+surge*.003-.019*cruise,-look,degToRad(.66)*sway,'YXZ')
 
     const widen=this.speedFov(3*smoothstep(speed,6,34),dt)
     if(Math.abs(widen-this.widen)>.005) {

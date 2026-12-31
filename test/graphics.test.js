@@ -7,6 +7,7 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { VehiclePhysics,fixedStep } from '../src/vehicle/VehiclePhysics.js'
 import { CockpitCamera } from '../src/vehicle/CockpitCamera.js'
 import { graphicsProfile } from '../src/assets.js'
+import { mirrorLift } from '../src/vehicle/Mirrors.js'
 import { hubs } from '../src/vehicle/Dials.js'
 import { Headlights } from '../src/vehicle/model.js'
 import { Roadside } from '../src/world/Roadside.js'
@@ -181,17 +182,17 @@ test('reflectors receive world-space headlight directions and turn off with head
   assert.equal(lights.haze.material.depthWrite,false)
   const lowGlow=lights.haze.material.uniforms.gain.value
   for(const lamp of lights.lights) {
-    assert.equal(lamp.color.getHex(),0xffd260)
+    assert.equal(lamp.color.getHex(),0xffbc47)
     assert.equal(lamp.decay,2)
-    assert.equal(lamp.penumbra,.96)
-    assert.equal(lamp.intensity,640)
+    assert.equal(lamp.penumbra,.81)
+    assert.equal(lamp.intensity,785)
     assert.equal(lamp.map,lights.low)
   }
   assert.ok(lights.beams.origin.value[0].x>39)
   assert.ok(lights.beams.aim.value.every(v=>v.x<-.99))
   const low=lights.beams.reach.value
   lights.update(2)
-  assert.ok(lights.lights.every(light=>light.intensity===1150 && light.map===lights.high))
+  assert.ok(lights.lights.every(light=>light.intensity===1250 && light.map===lights.high))
   const brightness=(map,y)=>map.image.data[4*(map.image.width*y+64)]
   assert.ok(brightness(lights.low,76)<brightness(lights.high,76)*.1)
   assert.ok(brightness(lights.low,64)>brightness(lights.low,40))
@@ -234,7 +235,7 @@ function fixture(world,count=300) {
 test('soft halos and spots share the transformed glass centre on either side of the road',()=>{
   const {road}=fixture()
   road.update(new T.Vector3())
-  assert.equal(road.halos.material.uniforms.gain.value,.28)
+  assert.equal(road.halos.material.uniforms.gain.value,.84)
   const matrix=new T.Matrix4()
   for(let i=0;i<2;i++) {
     road.halos.getMatrixAt(i,matrix)
@@ -243,11 +244,11 @@ test('soft halos and spots share the transformed glass centre on either side of 
     assert.ok(road.pool[i].position.equals(centre))
     const color=new T.Color()
     road.halos.getColorAt(i,color)
-    assert.equal(color.getHex(),i===0?0xc6e3ff:0xffab57)
+    assert.equal(color.getHex(),i===0?0xff9e39:0xc6e3ff)
     assert.equal(road.pool[i].color.getHex(),color.getHex())
     road.batches.find(batch=>batch.lit).mesh.getColorAt(i,color)
     assert.equal(road.pool[i].color.getHex(),color.getHex())
-    assert.deepEqual(new T.Vector3().setFromMatrixScale(matrix).toArray(),[15,10,1])
+    assert.deepEqual(new T.Vector3().setFromMatrixScale(matrix).toArray(),[19,14,1])
   }
 })
 
@@ -354,6 +355,27 @@ test('landscape cockpit has bounded FOV and damped eye motion',()=>{
   assert.ok(camera.position.y>rest.y-.016 && camera.position.y<rest.y)
   assert.ok(camera.position.z>rest.z+.047 && camera.position.z<rest.z+.049)
   assert.ok(Math.abs(camera.rotation.y)<.05)
+})
+
+test('the instrument cluster and mirror leave an open sight line on wide phones',()=>{
+  const camera=new CockpitCamera()
+  camera.resize(848/390)
+  const point=(x,y,z)=>new T.Vector3(x,y,z).project(camera)
+  for(const speed of [0,22,40]) {
+    const v={speed,forwardSpeed:speed,slip:0,accel:0,turnLoad:0,body:{linvel:()=>({y:0})}}
+    for(let i=0;i<120;i++)camera.follow(v,1/60)
+    camera.updateMatrixWorld()
+    const left=point(-.12,.60+mirrorLift,-.14)
+    const right=point(.12,.654+mirrorLift,-.14)
+    assert.ok(left.x>.35 && left.y>.26 && right.x<1 && right.y<.8)
+    for(const [x,y,z] of [hubs.speedo,hubs.tacho]) {
+      const face=point(-x,y-.54,.065-z)
+      const top=point(-x,y-.495,.065-z)
+      // Keep the dials under the windscreen and large enough to read.
+      assert.ok(top.y<-.20 && face.y>-.55)
+      assert.ok(top.y-face.y>.072)
+    }
+  }
 })
 
 test('look follows sideslip at speed and recentres in reverse with bounded roll and FOV',()=>{
@@ -541,7 +563,7 @@ test('cabin spill follows the lit side of the car and fades after passing',async
   const idle={update(){}}
   const interior=Object.assign(Object.create(CarInterior.prototype),{
     lighting:{lampPosition:{value:[lamp]},lampColor:{value:[new T.Color(0xffab57)]}},
-    fill,offset:new T.Vector3(),baseFill:new T.Color(0xe9edff),
+    fill,spillTint:{value:new T.Color()},offset:new T.Vector3(),baseFill:new T.Color(0xe9edff),
     cockpit:idle,mirrors:idle,glass:idle,driver:idle,
     needles:Object.fromEntries(['speedo','tacho','fuel','temp'].map(key=>[key,new T.Group()]))
   })
@@ -554,10 +576,13 @@ test('cabin spill follows the lit side of the car and fades after passing',async
   }
   const base=update(-5,-30)
   assert.ok(update(-5,-2)>base)
+  const tint=interior.spillTint.value
+  assert.ok(tint.r>tint.b && tint.b>0)
   const left=fill.position.x
   assert.ok(fill.color.r>fill.color.b)
   update(5,-2)
   assert.ok(fill.position.x>left)
   assert.equal(update(5,12),base)
   assert.ok(fill.color.equals(interior.baseFill))
+  assert.ok(tint.equals(new T.Color(0)))
 })

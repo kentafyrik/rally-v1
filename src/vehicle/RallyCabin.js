@@ -2,13 +2,14 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { part, group } from './model.js'
+import { mirrorLift } from './Mirrors.js'
 import { installConsole } from './Dials.js'
 
 const {clamp}=T.MathUtils
 
 // Use a separate, metric UV channel. The original texture atlas still
 // supplies the switches, labels and trim. Blue stores roughness.
-export function trim(mesh,assets,shade) {
+export function trim(mesh,assets,shade,spillTint) {
   const mat=mesh.material
   const leather=/door_tex|seat_tex/.test(mat.name)
   if(!leather && !/BMWE36_dash_tex|^BMWE36_black$/.test(mat.name))return
@@ -24,9 +25,19 @@ export function trim(mesh,assets,shade) {
   mat.normalScale.setScalar(leather?.53:.38)
   mat.onBeforeCompile=shader=>{
     shade(shader)
-    shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+    shader.uniforms.spillTint=spillTint
+    shader.fragmentShader='uniform vec3 spillTint;\n'+shader.fragmentShader
+      .replace('#include <opaque_fragment>',`
+      // The top of the dash and door padding see the sky through the glass.
+      // Break up the reflection with the same grain as the leather and vinyl.
+      float up=dot(normal,viewMatrix[1].xyz);
+      float grazing=1.-abs(dot(normal,normalize(vViewPosition)));
+      float sheen=(.16+.84*smoothstep(-.24,.84,up))*(.36+.85*grazing);
+      outgoingLight+=(vec3(.005,.006,.007)+.063*spillTint)*sheen*(1.55-1.1*grain.b);
+      #include <opaque_fragment>
+    `).replace('#include <roughnessmap_fragment>',`
       vec3 grain=texture2D(normalMap,vNormalMapUv).rgb;
-      float roughnessFactor=clamp(.34+.58*grain.b,.42,.88);
+      float roughnessFactor=clamp(.39+.49*grain.b,.5,.86);
     `).replace('#include <normal_fragment_maps>',`
       vec2 xy=(grain.xy*2.-1.)*normalScale;
       normal=normalize(tbn*vec3(xy,sqrt(max(.01,1.-dot(xy,xy)))));
@@ -83,20 +94,21 @@ export class RallyCabin {
         .applyQuaternion(rotation).translate(...center.toArray()))
     }
     for(const s of [-1,1]) {
-      const foot=[s*.65,.454,-.328],top=[s*.497,.695,.029]
+      const foot=[s*.622,.341,-.238],top=[s*.511,.756,.005]
       for(const joint of [foot,top])bars.push(new T.SphereGeometry(.015,16,10).translate(...joint))
-      tube([s*.664,-.45,-.328],foot)
+      tube([s*.646,-.45,-.238],foot)
       tube(foot,top)
-      tube(top,[s*.609,.718,.52])
-      tube(foot,[s*.686,.207,.62])
+      tube(top,[s*.609,.78,.52])
+      tube(foot,[s*.686,.093,.62])
     }
-    tube([-.497,.695,.029],[.497,.695,.029])
-    const cage=new T.MeshStandardMaterial({color:0xb6851c,metalness:.17,roughness:.51,emissive:0x170f01})
+    tube([-.511,.756,.005],[.511,.756,.005])
+    const cage=new T.MeshStandardMaterial({color:0x997b15,metalness:.12,roughness:.68,emissive:0x281f02})
     cage.onBeforeCompile=shader=>{
       shade(shader)
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         float rim=1.-abs(dot(normal,normalize(vViewPosition)));
-        outgoingLight+=vec3(.14,.073,.012)*rim*rim*rim;
+        outgoingLight+=vec3(.092,.064,.006)*rim*rim*rim;
+        outgoingLight/=1.+1.9*max3(outgoingLight);
         #include <opaque_fragment>
       `)
     }
@@ -106,7 +118,7 @@ export class RallyCabin {
     const casing=new T.MeshStandardMaterial({color:0x101419,roughness:.67})
     casing.onBeforeCompile=shade
     this.updateConsole=installConsole(parent,casing)
-    const nav=group(parent,-.016,.437,-.543)
+    const nav=group(parent,.118,.455,-.543)
     nav.rotation.set(-.15,-.36,0)
     part(nav,mergeGeometries([
       new RoundedBoxGeometry(.206,.092,.038,2,.011),
@@ -121,7 +133,7 @@ export class RallyCabin {
     part(nav,new T.PlaneGeometry(.188,.074),new T.MeshBasicMaterial({map:this.screen}),0,0,.0193)
 
     // A small cut-out conifer on a string swings about the mirror stem.
-    this.pivot=group(parent,-.014,.604,-.141)
+    this.pivot=group(parent,-.014,.604+mirrorLift,-.141)
     part(this.pivot,new T.CylinderGeometry(.00085,.00085,.055,5),casing,0,-.026,0)
     const outline=new T.Shape()
     outline.moveTo(0,0)
@@ -132,7 +144,7 @@ export class RallyCabin {
     const map=pineTag(),geo=new T.ShapeGeometry(outline)
     const uv=geo.attributes.uv
     for(let i=0;i<uv.count;i++)uv.setXY(i,.5+uv.getX(i)/.048,1+uv.getY(i)/.057)
-    const scent=new T.MeshStandardMaterial({map,emissiveMap:map,emissive:0x474240,roughness:.87,side:T.DoubleSide})
+    const scent=new T.MeshStandardMaterial({map,emissiveMap:map,emissive:0x232423,roughness:.87,side:T.DoubleSide})
     scent.onBeforeCompile=shade
     const tag=part(this.pivot,geo,scent,0,-.052,0)
     tag.rotation.y=-.54

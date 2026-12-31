@@ -46,7 +46,7 @@ function frost(map) {
       float snow=vBough.y<0. ? .48*smoothstep(.027,.17,diffuseColor.g)
         : vBough.y*(.08+.82*cap);
       vec3 needles=diffuseColor.rgb*vec3(.28,.31,.43);
-      diffuseColor.rgb=mix(needles,vec3(.46,.54,.62)*(.80+diffuseColor.g),snow);
+      diffuseColor.rgb=mix(needles,vec3(.35,.39,.43)*(.75+diffuseColor.g),snow);
     `).replace('#include <normal_fragment_begin>',`
       #include <normal_fragment_begin>
       normal*=faceDirection;
@@ -54,7 +54,7 @@ function frost(map) {
       #include <lights_fragment_end>
       // Frost diffuses even a point-blank beam. Keep a cool moonlit rim.
       reflectedLight.directDiffuse /= 1.+2.4*max3(reflectedLight.directDiffuse);
-      reflectedLight.indirectDiffuse += vec3(.0038,.0037,.0036)+vec3(.010,.010,.011)*snow;
+      reflectedLight.indirectDiffuse += vec3(.006,.006,.0064)+vec3(.007,.007,.008)*snow;
     `)
   }
   return material

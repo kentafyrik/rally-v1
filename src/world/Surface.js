@@ -52,23 +52,28 @@ export function snowMaterial({powder,packed,banks,ruts,Ice003},width,length) {
 
       // The primary tracks follow the depressed vertices. A lighter previous
       // pass cuts across them at an independent angle on each sweep.
-      float off=x*.256+.014*grit+.009*drift;
-      float previous=(m.x+roadProfile.y*.74-.75-drift*.89)*-.236;
+      float off=x*.256+.022*grit+.054*drift;
+      float previous=(m.x+roadProfile.y*.74+.89+drift*.65)*-.244;
       vec2 a=vec2(.5+off,y/${period(10.75)});
       vec2 b=vec2(.5+previous,.31+y/${period(13.4)});
       vec2 ax=dFdx(a),ay=dFdy(a),bx=dFdx(b),by=dFdy(b);
       float weight=1.-smoothstep(.23,.46,abs(off)+grit*.045);
-      float faded=(1.-smoothstep(.26,.46,abs(previous)))*smoothstep(-.32,.26,.12-drift+grit*.38);
+      // A dusting of fresh powder hides whole sections of tread. Use the
+      // same cover for the ice, or the buried grooves still shine through.
+      float cover=drift+.43*grit+.45*(ground.b-.45);
+      float faded=(1.-smoothstep(.25,.44,abs(previous)))*(.23+.77*smoothstep(-.24,.18,cover));
       if(faded>0.){
         vec4 older=textureGrad(trackScan,b,bx,by);
         older.r=1.-older.r;
-        surface=mix(surface,older,faded*.55);
+        surface=mix(surface,older,faded*.62);
+        rut=faded*.49*(1.-smoothstep(.32,.52,older.a));
       }
       if(weight>0.){
         vec4 scan=textureGrad(trackScan,a,ax,ay);
-        float wear=weight*clamp(.71-.56*drift-.43*grit,.29,.87);
+        float exposed=weight*(1.-smoothstep(-.13,.25,cover));
+        float wear=.09*weight+.58*exposed;
         surface=mix(surface,scan,wear);
-        rut=weight*(1.-smoothstep(.35,.57,scan.a+.10*grit));
+        rut=max(rut*(1.-wear),exposed*(1.-smoothstep(.35,.57,scan.a+.10*grit)));
         // Polished strips inside each tyre print. Interrupt the reflection
         // wherever blown powder has collected over the ice.
         glaze=rut*(1.-smoothstep(.22,.37,scan.a+.21*grit+.12*drift));
@@ -80,12 +85,13 @@ export function snowMaterial({powder,packed,banks,ruts,Ice003},width,length) {
       float shoulder=smoothstep(4.03,4.99,edge+grit*.49+drift*.44);
       // Signed arc length preserves handedness on the left shoulder.
       float bankU=vNormalMapUv.x;
-      vec2 face=vec2(bankU*1.34+.23*drift,y/${period(3.27)}+.24*bankU+.15*drift);
+      vec2 face=vec2(bankU*1.31+.38*drift,y/${period(2.05)}-.086*bankU+.16*drift);
       vec2 fx=dFdx(face),fy=dFdy(face);
       if(shoulder>0.){
         vec4 chunks=textureGrad(plough,face,fx,fy);
         chunks.b=clamp(chunks.b,.18,.93);
-        surface=mix(surface,chunks,shoulder*(1.-smoothstep(7.,10.,edge))*.93);
+        float crust=clamp(.50-.51*drift-.30*grit,.12,.82);
+        surface=mix(surface,chunks,shoulder*(1.-smoothstep(7.,10.,edge))*crust);
       }
       float snowLight=.61+1.08*(surface.b-.52)+.15*drift+.12*grit;
       snowLight=clamp(snowLight+.23*(ground.b-.45)*fine,.17,.95);
@@ -93,20 +99,33 @@ export function snowMaterial({powder,packed,banks,ruts,Ice003},width,length) {
     `).replace('#include <roughnessmap_fragment>',`
       float roughnessFactor=clamp(surface.a+.06*(1.-fine),.16,.96);
     `).replace('#include <normal_fragment_maps>',`
-      vec2 tilt=(surface.rg*2.-1.)*(.73+.58*fine+.21*shoulder);
+      vec2 tilt=(surface.rg*2.-1.)*(.68+.49*fine-.23*shoulder);
       tilt+=fine*((dust.rg-.5)*.42+(ground.rg-.5)*.49)*(1.-glaze);
       // Re-orthogonalize against the road direction on skewed bank triangles.
       vec3 along=normalize(tbn[1]);
       normal=normalize(normal*sqrt(max(.24,1.-dot(tilt,tilt)))+cross(along,normal)*tilt.x+along*tilt.y);
-    `).replace('#include <lights_fragment_end>',`
+    `).replace('#include <lights_fragment_begin>',T.ShaderChunk.lights_fragment_begin.replace(
+      '#undef SPOT_LIGHT_MAP_INDEX',`
+        // A shallow beam penetrates the top layer of powder. Approximate
+        // the wrap of scattered light around grains on back-facing slopes.
+        #if SPOT_LIGHT_MAP_INDEX < NUM_SPOT_LIGHT_MAPS
+          reflectedLight.directDiffuse+=directLight.color*diffuseColor.rgb*RECIPROCAL_PI
+            *smoothstep(-.37,.14,dot(normal,directLight.direction))*(.172+.104*smoothstep(13.,22.,vViewPosition.z)-.105*rut);
+        #else
+          // Overhead light falls mostly on the shoulders. Keep the
+          // warm grazing beam visible on the packed centre of the road.
+          directLight.color*=mix(.31,1.,smoothstep(1.2,4.55,edge));
+        #endif
+        #undef SPOT_LIGHT_MAP_INDEX
+      `)).replace('#include <lights_fragment_end>',`
       #include <lights_fragment_end>
       // Limit glare by incident light so albedo survives in both beam pools.
       float nearField=smoothstep(2.,10.,vViewPosition.z);
-      reflectedLight.directDiffuse*=mix(.16,1.25,nearField);
+      reflectedLight.directDiffuse*=mix(.14,1.52,nearField);
       float lit=max3(reflectedLight.directDiffuse);
       vec3 scatter=lit*vec3(.85,.90,1.);
-      reflectedLight.directDiffuse=mix(reflectedLight.directDiffuse,scatter,.105);
-      reflectedLight.directDiffuse/=1.+lit*mix(.79,.41,nearField)/snowLight;
+      reflectedLight.directDiffuse=mix(reflectedLight.directDiffuse,scatter,.077);
+      reflectedLight.directDiffuse/=1.+lit*(mix(.93,.37,nearField)+.18*shoulder)/snowLight;
       reflectedLight.directSpecular*=.47+3.1*rut;
       // Grazing reflection on glazed snow, modulated by incident light.
       float grazing=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);

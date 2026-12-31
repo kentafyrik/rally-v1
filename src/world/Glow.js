@@ -35,7 +35,7 @@ export class Glow extends T.InstancedMesh {
           float r2=dot(radial,radial);
           float core=exp2(-340.*r2);
           float mist=exp2(-6.*r2)*(1.-smoothstep(.5,1.,r2));
-          float alpha=gain*fade*(.54*mist+1.36*core+.28*exp2(-32.*r2));
+          float alpha=gain*fade*(.54*mist+1.17*core+.57*exp2(-31.*r2));
           // Direct canvas rendering blends after the sRGB transfer.
           #ifdef TONE_MAPPING
             alpha=.62*sqrt(alpha)+1.3*alpha;

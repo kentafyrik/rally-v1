@@ -6,7 +6,7 @@ import { bankEdge } from './Track.js'
 const up=new T.Vector3(0,1,0)
 const lampOffset=bankEdge-.96
 const impactThreshold=2.5
-const amber=new T.Color(0xffab57)
+const amber=new T.Color(0xff9e39)
 const ice=new T.Color(0xc6e3ff)
 const lampIntensity=760
 
@@ -142,7 +142,7 @@ export class Roadside {
         const side=this.lamps.length%2===0?1:-1
         nextLamp=Math.round(spacing*(1.76+this.lamps.length))
         const lamp=place(this.lamps,s,side*lampOffset,-side*Math.PI/2)
-        lamp.color=this.lamps.length%2 ? ice : amber
+        lamp.color=this.lamps.length%2 ? amber : ice
         lamp.target=s.p.clone().addScaledVector(s.right,side*2.35)
         lamp.head=head.clone().applyMatrix4(lamp.matrix)
         lamp.lit=true
@@ -180,7 +180,7 @@ export class Roadside {
         instance(node.geometry,lampMaterial(false),this.lamps)
       }
     })
-    this.halos=new Glow(this.lamps.length,0xffffff,.28)
+    this.halos=new Glow(this.lamps.length,0xffffff,.84)
     this.halos.instanceMatrix.setUsage(T.DynamicDrawUsage)
     scene.add(this.halos)
     this.pool=Array.from({length:5},()=>{
@@ -260,7 +260,7 @@ export class Roadside {
     const halos=this.halos
     halos.count=0
     for(const {head,distance,color} of this.lamps) {
-      if(distance<130**2)halos.addHalo(head.x,head.y,head.z,15,10,color)
+      if(distance<130**2)halos.addHalo(head.x,head.y,head.z,19,14,color)
     }
     halos.instanceMatrix.clearUpdateRanges()
     halos.instanceMatrix.addUpdateRange(0,halos.count*16)

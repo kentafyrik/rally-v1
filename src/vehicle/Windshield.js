@@ -26,7 +26,7 @@ function frost() {
     const grain=field(u,v,112,64)
     const ice=1-T.MathUtils.smoothstep(edge+.055*field(u,v,17,12)+.036*grain,0,.085)
     const p=4*(y*448+x)
-    data.data.set([180,203,218,ice*(96+145*grain)],p)
+    data.data.set([180,203,218,ice*(48+81*grain)],p)
   }
   c.putImageData(data,0,0)
   c.translate(224,(height-.012)*256/height)
@@ -44,9 +44,9 @@ function frost() {
 function waterBead() {
   const c=canvas2D(32,32)
   const rim=c.createRadialGradient(16,16,0,16,16,16)
-  rim.addColorStop(0,'rgba(20,35,50,.04)')
-  rim.addColorStop(.7,'rgba(55,77,102,.3)')
-  rim.addColorStop(.82,'rgba(201,224,244,.64)')
+  rim.addColorStop(0,'rgba(175,186,195,.14)')
+  rim.addColorStop(.7,'rgba(135,157,172,.13)')
+  rim.addColorStop(.82,'rgba(201,224,244,.37)')
   rim.addColorStop(1,'rgba(255,255,255,0)')
   c.fillStyle=rim
   c.fillRect(0,0,32,32)
@@ -86,7 +86,7 @@ function wetGlass(map,lighting) {
         // The E36 pillars converge towards the roof. Fade the film inside
         // those pillars so a sideways glance never reveals the plane's edge.
         float edge=min(st.x,1.-st.x)-.085*st.y;
-        drop.a*=smoothstep(0.,.03,edge)*smoothstep(0.,.07,st.y);
+        drop.a*=smoothstep(0.,.03,edge)*smoothstep(0.,.07,st.y)*(1.-smoothstep(.95,1.,st.y));
         gl_FragColor=vec4(drop.rgb*wetLight,drop.a);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -97,7 +97,7 @@ function wetGlass(map,lighting) {
 export class Windshield {
   constructor(parent,anisotropy,lighting) {
     const frame=group(parent,0,.324,-.791)
-    frame.rotation.x=1.04
+    frame.rotation.x=.90
     this.ctx=canvas2D(Math.round(width*px),Math.round(height*px))
     this.frost=frost()
     this.bead=waterBead()
@@ -165,7 +165,7 @@ export class Windshield {
     const rate=128+speed*7.8+splash*360
     for(let n=Math.random();n<delta*rate && this.drops.length<800;n++) {
       this.drops.push({x:(Math.random()-.5)*width,y:Math.random()*height,age:0,
-        r:(.003+Math.random()*.005)*(1+.5*splash),stick:.2+Math.random()*.34})
+        r:(.003+Math.random()*.0034)*(1+.5*splash),stick:.31+Math.random()*.49})
     }
     this.drops=this.drops.filter(d=>{
       d.age+=delta
@@ -181,7 +181,7 @@ export class Windshield {
       d.y+=flow*(.00004*speed*speed-.019)
       const alpha=brightness*(1-T.MathUtils.smoothstep(d.age,1,3))
       if(ice>0) {
-        c.globalAlpha=.55*alpha*ice
+        c.globalAlpha=.64*alpha*ice
         c.drawImage(this.flake,d.x-r,d.y-r,2*r,2*r)
       }
       if(ice<1) {
