@@ -2,7 +2,7 @@
 // Assets remain in source coordinates, in metres. Only the resulting tiled
 // material maps & compact shoulder profiles are needed by the browser.
 import { NodeIO,Logger } from '@gltf-transform/core'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import sharp from 'sharp'
 
@@ -72,7 +72,7 @@ async function project(name,box,W,H,angle=0,zUp=false){
 }
 
 // Files contain linear data. RG tangent normal, B linear monochrome albedo,
-// A roughness. Keep alpha well above zero through PNG decoding and mipping.
+// A roughness. Keep alpha well above zero through WebP decoding and mipping.
 function pixels(name,W,H,pixel) {
   const data=Buffer.alloc(W*H*4)
   for(let y=0;y<H;y++) for(let x=0;x<W;x++){
@@ -83,7 +83,7 @@ function pixels(name,W,H,pixel) {
     data[4*i+2]=byte(brightness)
     data[4*i+3]=byte(roughness)
   }
-  return sharp(data,{raw:{width:W,height:H,channels:4}}).png().toFile(join(target,name+'.png'))
+  return sharp(data,{raw:{width:W,height:H,channels:4}}).webp({lossless:true}).toFile(join(target,name+'.webp'))
 }
 
 async function layer(prefix,size){
@@ -107,7 +107,7 @@ async function layer(prefix,size){
 }
 
 async function grain(){
-  const size=512
+  const size=1024
   for(const [name,prefix] of [['packed','snow_floor'],['powder','Snow005']]){
     const field=await layer(prefix,size)
     await pixels(name,size,size,(x,y,i)=>{
@@ -125,9 +125,9 @@ if(!process.argv.includes('--scans'))await grain()
 
 // Lap the two ends of each scan over 1/8th of its length. Horizontal
 // repeats are only used across neighbours in the same snowy material.
-const N=1024,B=128
 function sample(scan,x,y){
   const {W,H,color,height}=scan
+  const B=H/9,N=H-B
   const i=Math.max(1,Math.min(W-2,x))+y*W
   function value(channel){
     const a=Number.isFinite(channel[i])?channel[i]:0
@@ -137,6 +137,7 @@ function sample(scan,x,y){
 }
 function relief(name,W,field,lateral,longitudinal){
   const {lum,rough,z}=field
+  const N=z.length/W
   return pixels(name,W,N,(x,y)=>{
     const k=x+y*W
     const nx=(z[k+(x? -1:W-1)]-z[k+(x===W-1?1-W:1)])*lateral
@@ -145,50 +146,66 @@ function relief(name,W,field,lateral,longitudinal){
     return [nx/scale,ny/scale,lum[k],rough[k]]
   })
 }
-function grid(W){
+function grid(W,N){
   return {z:new Float32Array(N*W),lum:new Float32Array(N*W),rough:new Float32Array(N*W)}
 }
 async function road(){
-  const W=512
+  const W=1024,N=2048,B=N/8
   // Align the long axis of each scan, then reduce street footprint to
   // a common width. The ice image supplies multiple fine tyre stripes.
   const r=await project('snow_road_01.glb',[-.49,.05,3.8,12.1],W,N+B,-.036)
   const ice=await project('long_frozen_street_-_pbr 2.glb',[.085,-1.2,1.44,9.6],W,N+B,0,true)
-  const mark=await layer('snow_05',512)
-  const result=grid(W)
+  const mark=await layer('snow_05',W)
+  const result=grid(W,N)
   for(let y=0;y<N;y++)for(let x=0;x<W;x++){
     const i=y*W+x
     const [color,h]=sample(r,x,y)
     const grain=sample(ice,x,y)[0]
     const u=x/W-.5
     const d=Math.abs(Math.abs(u)-.193)
-    const strip=smooth(1-d/.115)
+    // Keep the tread legible at lower mips. The compressed snow darkens
+    // across the tyre, with narrow, irregular strips of ice in its wake.
+    const strip=smooth(1-d/.081)
+    const tyre=smooth((.051-d+(grain-.5)*.014)/.025)
+    const wall=smooth(1-Math.abs(d-.052)/.021)
     const side=smooth((Math.abs(u)-.28)/.2)
-    const j=Math.floor(512*(.5+Math.sign(u)*(.36+(Math.abs(u)-.193)*2.95)+5*512)%512)+((511-y*7)&511)*512
-    const track=((mark.diff[j]/255-.62)+.54*(mark.ao[j]/255-.7))*strip
+    const j=Math.floor(W*(2.5+Math.sign(u)*(.36+(Math.abs(u)-.193)*2.95))%W)
+      +((W-1-y*7)&(W-1))*W
+    const track=(mark.diff[j]/255-.62)+.54*(mark.ao[j]/255-.7)
     const wear=smooth((color-.28)*2)
-    result.lum[i]=mix(.19+.39*wear+.17*grain+track*.37,.69,side)
-    result.rough[i]=mix(.22+.23*wear+.19*grain+.12*strip*mark.rough[j]/255,.76,side)
-    result.z[i]=(1-side)*(Math.min(.1,Math.max(-.08,h+.14))*.65+strip*.008*(mark.disp[j]/255-.5))
+    const iceBand=smooth(1-Math.abs(d-.019-.004*Math.sin(y*10*Math.PI/N))/.011)
+    const snow=.26+.46*wear+.24*grain
+    const tread=.21+.20*grain+.36*track
+    result.lum[i]=mix(mix(snow,tread,tyre)+.14*wall,.69,side)
+    result.rough[i]=mix(.46+.2*wear+.20*grain,
+      .26+.22*grain+.10*mark.rough[j]/255-.20*iceBand,tyre)
+    result.z[i]=(1-side)*(Math.min(.1,Math.max(-.08,h+.14))*.58
+      +strip*.015*(mark.disp[j]/255-.5)-.018*tyre+.012*wall)
   }
-  await relief('ruts',W,result,52,42)
+  await relief('ruts',W,result,104,84)
 }
 async function banks(){
-  const W=384
-  const edge=await project('snow_pile_on_path_edge.glb',[.49,.11,.385,3.79],W,N+B,-.045)
-  const top=await project('snow_road_03.glb',[.415,-.29,.79,2.94],W,N+B,Math.PI/2-.10,true)
-  const data=grid(W)
+  const W=384,N=1024,B=N/8,overlap=64
+  const edge=await project('snow_pile_on_path_edge.glb',[.49,.11,.385,3.79],W+overlap,N+B,-.045)
+  const top=await project('snow_road_03.glb',[.415,-.29,.79,2.94],W+overlap,N+B,Math.PI/2-.10,true)
+  // Lap both axes so the narrow plough scan can tile across the berm at
+  // its original aspect ratio instead of stretching over the entire bank.
+  function patch(source,x,y){
+    const a=sample(source,x,y)
+    if(x>=overlap)return a
+    const b=sample(source,x+W,y),t=smooth(x/overlap)
+    return [mix(b[0],a[0],t),mix(b[1],a[1],t)]
+  }
+  const data=grid(W,N)
   for(let y=0;y<N;y++)for(let x=0;x<W;x++){
     const i=y*W+x
-    const [e,eh]=sample(edge,x,y)
-    const [t,th]=sample(top,x,y)
-    const blend=smooth(Math.abs(x/W-.5)*1.95)
-    const scale=mix(.69,.46,blend)
-    data.z[i]=(.39*eh+.61*th)*scale
-    data.lum[i]=.64+.71*(e-.78)+.44*(t-.53)
+    const [e,eh]=patch(edge,x,y)
+    const [t,th]=patch(top,x,y)
+    data.z[i]=.20*eh+.29*th
+    data.lum[i]=.73+1.12*(e-.72)+.82*(t-.57)
     data.rough[i]=.65+.18*e
   }
-  await relief('banks',W,data,67,68)
+  await relief('banks',W,data,194,143)
 }
 if(!process.argv.includes("--banks"))await road()
-await banks()
+if(!process.argv.includes('--skip-banks'))await banks()

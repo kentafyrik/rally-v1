@@ -4,38 +4,60 @@ import RAPIER from '@dimforge/rapier3d-compat'
 import { bankEdge } from './Track.js'
 import { randomSequence } from './textures.js'
 
-function frost(material) {
-  material.emissiveIntensity=0
-  material.roughness=.92
-  material.metalness=0
-  material.envMapIntensity=.2
-  material.alphaTest=.45
-  material.transparent=false
-  material.depthWrite=true
-  material.side=T.DoubleSide
+// Shape all detail levels in tree space once. Neighbouring needle cards
+// share the same sag under snow, even where their UVs and normals disagree.
+function dressedBranches(source,shrub,billboard) {
+  const geo=source.clone()
+  const {position,normal}=geo.attributes
+  const bough=new T.BufferAttribute(new Float32Array(position.count*2),2)
+  const n=new T.Vector3()
+  for(let i=0;i<position.count;i++) {
+    const x=position.getX(i),y=position.getY(i),z=position.getZ(i)
+    const r=Math.hypot(x,z)
+    const wave=.13*Math.sin(2.5*x+1.8*z+.8*y)+.065*Math.sin(3.8*z-3*x-y)
+    if(!billboard) {
+      const sag=(shrub ? .09 : .14)*r*r*T.MathUtils.smoothstep(y,0,1.3)
+      const sweep=1+.085*Math.sin(7*(y+wave+.15*r))
+      position.setXYZ(i,x*sweep,y-sag,z*sweep)
+    }
+    // Light the whole spray as a rounded volume, not separate flat quads.
+    n.set(x,.34+.42*r,z).normalize()
+    normal.setXYZ(i,n.x,n.y,n.z)
+    const outer=shrub ? .64+.24*y : T.MathUtils.smoothstep(r+.1*y,.48,1.98)
+    bough.setXY(i,(shrub?12:7.1)*(y+.17*r+wave),billboard?-1:outer)
+  }
+  geo.setAttribute('bough',bough)
+  return geo
+}
+
+function frost(map) {
+  const material=new T.MeshLambertMaterial({map,alphaTest:.4,side:T.DoubleSide})
   material.onBeforeCompile=shader=>{
-    const varyings='varying vec3 vWorldNormal, branch;\n'
-    shader.vertexShader=varyings+shader.vertexShader.replace('#include <defaultnormal_vertex>',`
-      #include <defaultnormal_vertex>
-      vWorldNormal = inverseTransformDirection(transformedNormal,viewMatrix);
-      branch = (modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
+    const varyings='varying vec2 vBough;\n'
+    shader.vertexShader='attribute vec2 bough;\n'+varyings+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vBough=bough;
     `)
     shader.fragmentShader=varyings+shader.fragmentShader.replace('#include <alphatest_fragment>',`
       #include <alphatest_fragment>
-      float noise = .5+.25*sin(dot(branch,vec3(4.,2.,6.)))+.25*sin(dot(branch,vec3(11.,9.,-14.)));
-      // The two-sided needle cards have mixed winding. Keep the snow mask
-      // fixed in world space when the driver sees the other side of a branch.
-      float shelf = smoothstep(.08,.76,abs(vWorldNormal.y));
-      float snow = shelf*smoothstep(.27,.79,noise+diffuseColor.g*.4);
-      diffuseColor.rgb = mix(diffuseColor.rgb*vec3(.52,.71,.66),vec3(.58,.67,.78),snow*.78);
+      float cap=smoothstep(-.28,.76,sin(vBough.x));
+      // Flat distant impostors have no branch depth. Use the light-facing
+      // needles from the baked texture to avoid horizontal bands.
+      float snow=vBough.y<0. ? .48*smoothstep(.027,.17,diffuseColor.g)
+        : vBough.y*(.08+.82*cap);
+      vec3 needles=diffuseColor.rgb*vec3(.28,.31,.43);
+      diffuseColor.rgb=mix(needles,vec3(.46,.54,.62)*(.80+diffuseColor.g),snow);
+    `).replace('#include <normal_fragment_begin>',`
+      #include <normal_fragment_begin>
+      normal*=faceDirection;
     `).replace('#include <lights_fragment_end>',`
       #include <lights_fragment_end>
-      reflectedLight.directDiffuse *= .82+.15*snow;
-      // Frost diffuses the beam even at point-blank range.
-      reflectedLight.directDiffuse /= 1.+1.6*max3(reflectedLight.directDiffuse);
-      reflectedLight.directSpecular *= .16;
+      // Frost diffuses even a point-blank beam. Keep a cool moonlit rim.
+      reflectedLight.directDiffuse /= 1.+2.4*max3(reflectedLight.directDiffuse);
+      reflectedLight.indirectDiffuse += vec3(.0038,.0037,.0036)+vec3(.010,.010,.011)*snow;
     `)
   }
+  return material
 }
 
 function distantFir(map) {
@@ -58,6 +80,17 @@ function batches(scene,source,{thicket,crowns}={}) {
   const groups=new Map()
   const bounds=new Map()
   const treated=new Set()
+  const frosted=new Map()
+  function dressed(node,shrub=false) {
+    const map=node.material.map
+    if(!frosted.has(map)){
+      const material=frost(map)
+      treated.add(material)
+      frosted.set(map,material)
+    }
+    const geometry=dressedBranches(node.geometry,shrub,node.name.endsWith('Billboard'))
+    return {geometry,material:frosted.get(map)}
+  }
   function add(node,id,capacity=400){
     const tree=Number(id[3])
     if(!bounds.has(tree))bounds.set(tree,new T.Box3())
@@ -73,11 +106,9 @@ function batches(scene,source,{thicket,crowns}={}) {
   }
   source.traverse(node=>{
     if (!node.isMesh) return
-    if(!node.name.endsWith('Bark') && !treated.has(node.material)) {
-      frost(node.material)
-      treated.add(node.material)
-    }
-    add(node,node.name.slice(0,6))
+    const bark=node.name.endsWith('Bark')
+    if(bark)node.material.color.setScalar(.38)
+    add(bark?node:dressed(node,node.name.startsWith('Fir7')||node.name.startsWith('Fir8')),node.name.slice(0,6))
   })
   if(crowns){
     const far=distantFir(crowns)
@@ -85,11 +116,7 @@ function batches(scene,source,{thicket,crowns}={}) {
     add(far,'Fir3L0')
   }
   thicket?.children.forEach((node,index)=>{
-    if(!treated.has(node.material)){
-      frost(node.material)
-      treated.add(node.material)
-    }
-    add(node,'Fir'+(index+4)+'L0',48)
+    add(dressed(node,true),'Fir'+(index+4)+'L0',48)
   })
   return {groups,bounds,foliage:treated}
 }
@@ -101,32 +128,48 @@ export class Forest {
     if(source)Object.assign(this,batches(scene,source,assets))
     const random=randomSequence(355),scatter=randomSequence(806)
     const form=new T.Object3D()
-    this.rows=track.samples.map(({p,right,forward})=>{
+    this.rows=track.samples.map(({p,right,forward,i})=>{
       const row=[]
       for(const side of [-1,1]) {
         // Keep brush off the running surface and its seed independent of
         // the solid trees so visual additions cannot move collision bodies.
-        if(assets?.thicket && scatter()<.19) {
-          form.position.copy(p).addScaledVector(right,side*(bankEdge+.05+scatter()*1.3))
-          form.position.y+=.24
+        if(assets?.thicket && scatter()<.31) {
+          form.position.copy(p).addScaledVector(right,side*(bankEdge-.78+scatter()*1.12))
+          form.position.y+=.33
           form.rotation.y=scatter()*6.28
-          form.scale.setScalar(.68+scatter()*.83)
+          form.scale.setScalar(.75+scatter()*.71)
           form.updateMatrix()
           row.push({id:4+Math.floor(scatter()*3),matrix:form.matrix.clone(),depth:-1})
         }
+        // Stagger low crowns behind the trunks. They share the distant
+        // cutout batch and conceal the edge of the snow mesh on bends.
+        if(assets?.crowns && (i+side)%3===0) {
+          form.position.copy(p).addScaledVector(right,side*(16+Math.sin(i)))
+          form.position.y-=5.35
+          form.rotation.y=i*2.4
+          form.scale.set(1.14,.8,1.14)
+          form.updateMatrix()
+          row.push({id:3,matrix:form.matrix.clone(),depth:4})
+        }
         for(let depth=0;depth<7;depth++) {
-          if(random()<(depth===0 ? .43:.52)) continue
-          const distance=bankEdge+1+random()*1.2+depth*(2.55+random()*.9)
+          if(random()<(depth===0 ? .53:.52)) continue
+          const distance=bankEdge+(depth===0 ? -.18+random()*1.5 : .6+random()*1.2+depth*(2.55+random()*.9))
           const root=p.clone().addScaledVector(right,distance*side).addScaledVector(forward,random()*1.5-.75)
           const small=depth>0 && depth<=2 && random()<.24
           const scale=small ? .6+random()*.35 : (depth===0 ? .96:.72)+random()*.36
           const tree=(small?7:1)+(random()<.5?0:1)
           const id=assets?.crowns && depth>=3 ? 3 : tree
           form.position.copy(root)
-          form.position.y+=.31
+          // Hide the unmodelled forest floor behind low crowns beyond
+          // the line of solid trunks.
+          form.position.y+=id===3 ? (depth>3 ? -4.2 : -.48) : .31
           form.rotation.y=random()*6.28
-          const width=scale*(.7+random()*.38)
-          form.scale.set(width,scale,width)
+          // A few tall open-trunk firs break up the low, full skirts of
+          // the first row. Keep tips behind the driveable shoulder.
+          const tall=depth===0 && id===2
+          const width=scale*((tall ? .52 : .69)+random()*.31)
+          const span=depth===0 ? Math.min(width,(distance-4.95)/3) : width
+          form.scale.set(span,tall?scale*1.36:scale,span)
           form.updateMatrix()
           row.push({id,matrix:form.matrix.clone(),depth})
           if(!small && depth<4) world.createCollider(RAPIER.ColliderDesc.cylinder(3,.16*scale)
@@ -148,7 +191,7 @@ export class Forest {
       this.msaa=msaa
       for(const material of this.foliage) {
         material.alphaToCoverage=msaa
-        material.alphaTest=msaa ? .32 : .45
+        material.alphaTest=msaa ? .26 : .40
         material.needsUpdate=true
       }
     }

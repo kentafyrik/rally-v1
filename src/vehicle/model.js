@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Glow } from '../world/Glow.js'
 
-const halogen=0xffd448
+const halogen=0xffdb6e
 
 // Project a soft dipped cutoff and a long central hotspot. Both headlights
 // share a single precomputed cookie for each mode, without shadow cameras rendering.
@@ -10,10 +10,10 @@ function beamMap(high) {
   const data=new Uint8Array(size*size*4)
   for(let y=0;y<size;y++)for(let x=0;x<size;x++) {
     const u=(x+.5)*2/size-1, v=(y+.5)*2/size-1
-    const spread=Math.exp(-1.7*u*u-5*v*v)
+    const spread=Math.exp(-1.36*u*u-5*v*v)
     const hotspot=Math.exp(-8*u*u-50*(v+.025)**2)
     const cutoff=high ? 1 : 1-.94*T.MathUtils.smoothstep(v,.02,.16)
-    const power=cutoff*(.12+.47*spread+.41*hotspot)
+    const power=cutoff*(.07+.42*spread+.51*hotspot)
     const offset=(y*size+x)*4
     data.fill(Math.round(power*255),offset,offset+3)
     data[offset+3]=255
@@ -64,10 +64,10 @@ export class Headlights {
   update(mode,volumetric=false) {
     const b=this.beams
     this.haze.visible=mode!==0 && !volumetric
-    this.haze.material.uniforms.gain.value=mode===2 ? .032 : .019
+    this.haze.material.uniforms.gain.value=mode===2 ? .014 : .008
     this.lights.forEach((lamp,i)=>{
       lamp.map=mode===2?this.high:this.low
-      lamp.intensity=[0,420,900][mode]
+      lamp.intensity=[0,640,1150][mode]
       lamp.distance=mode===2?115:55
       lamp.angle=mode===2 ? .54 : .78
       lamp.target.position.y=mode===2?-.16:-.78

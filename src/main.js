@@ -30,7 +30,7 @@ async function start() {
   const camera=new CockpitCamera()
   const anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),mobile ? 4 : 8)
   const audio=new EngineAudio()
-  const [assets]=await Promise.all([loadAssets(profile,anisotropy),RAPIER.init()])
+  const [assets]=await Promise.all([loadAssets(profile,anisotropy,renderer.capabilities.getMaxAnisotropy()),RAPIER.init()])
   const world=new RAPIER.World(new V(0,-9.81,0))
   const track=new Track(scene,world,assets)
   const forest=new Forest(scene,world,track,mobile,assets.fir,assets)

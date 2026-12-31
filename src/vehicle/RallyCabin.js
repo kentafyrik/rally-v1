@@ -2,6 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { part, group } from './model.js'
+import { installConsole } from './Dials.js'
 
 const {clamp}=T.MathUtils
 
@@ -47,41 +48,77 @@ export function paceNotes(track) {
   return notes
 }
 
+function pineTag() {
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=128
+  const c=canvas.getContext('2d')
+  c.fillStyle='#24604c'
+  c.fillRect(0,0,128,128)
+  c.fillStyle='#18412e'
+  for(let y=4;y<128;y+=24) {
+    c.beginPath();c.moveTo(0,y+27);c.lineTo(64,y);c.lineTo(128,y+27)
+    c.lineTo(128,y+37);c.lineTo(64,y+10);c.lineTo(0,y+37);c.fill()
+  }
+  c.translate(64,73)
+  c.strokeStyle='#ffdb90';c.lineWidth=4
+  for(let i=0;i<6;i++) {
+    c.rotate(Math.PI/3)
+    c.beginPath();c.moveTo(0,0);c.lineTo(0,22)
+    c.moveTo(-7,13);c.lineTo(0,18);c.lineTo(7,13);c.stroke()
+  }
+  const map=new T.CanvasTexture(canvas)
+  map.colorSpace=T.SRGBColorSpace
+  return map
+}
+
 export class RallyCabin {
   constructor(parent,shade) {
     const bars=[]
-    const tube=(a,b,r=.019)=>{
+    const tube=(a,b,r=.014)=>{
       const start=new T.Vector3(...a),end=new T.Vector3(...b)
       const axis=end.clone().sub(start)
       const center=start.clone().lerp(end,.5)
       const rotation=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),axis.normalize())
-      bars.push(new T.CylinderGeometry(r,r,start.distanceTo(end)+.024,12,1,true)
+      bars.push(new T.CylinderGeometry(r,r,start.distanceTo(end)+.004,16,1,true)
         .applyQuaternion(rotation).translate(...center.toArray()))
     }
     for(const s of [-1,1]) {
-      const foot=[s*.636,.358,-.47],top=[s*.556,.721,-.125]
-      tube([s*.65,-.22,-.47],foot)
+      const foot=[s*.65,.454,-.328],top=[s*.497,.695,.029]
+      for(const joint of [foot,top])bars.push(new T.SphereGeometry(.015,16,10).translate(...joint))
+      tube([s*.664,-.45,-.328],foot)
       tube(foot,top)
-      tube(top,[s*.594,.716,.52])
-      tube([s*.678,.075,-.48],[s*.69,.284,.62])
+      tube(top,[s*.609,.718,.52])
+      tube(foot,[s*.686,.207,.62])
     }
-    tube([-.556,.721,-.125],[.556,.721,-.125])
-    const cage=new T.MeshStandardMaterial({color:0xffba19,metalness:.16,roughness:.4,emissive:0x171000})
-    cage.onBeforeCompile=shade
+    tube([-.497,.695,.029],[.497,.695,.029])
+    const cage=new T.MeshStandardMaterial({color:0xb6851c,metalness:.17,roughness:.51,emissive:0x170f01})
+    cage.onBeforeCompile=shader=>{
+      shade(shader)
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        float rim=1.-abs(dot(normal,normalize(vViewPosition)));
+        outgoingLight+=vec3(.14,.073,.012)*rim*rim*rim;
+        #include <opaque_fragment>
+      `)
+    }
     part(parent,mergeGeometries(bars),cage)
     for(const g of bars)g.dispose()
 
     const casing=new T.MeshStandardMaterial({color:0x101419,roughness:.67})
     casing.onBeforeCompile=shade
-    const nav=group(parent,-.082,.439,-.543)
-    nav.rotation.set(-.1,-.29,0)
-    part(nav,new RoundedBoxGeometry(.18,.084,.042,2,.012),casing)
+    this.updateConsole=installConsole(parent,casing)
+    const nav=group(parent,-.016,.437,-.543)
+    nav.rotation.set(-.15,-.36,0)
+    part(nav,mergeGeometries([
+      new RoundedBoxGeometry(.206,.092,.038,2,.011),
+      new RoundedBoxGeometry(.07,.06,.027,1,.005).translate(0,-.071,0)
+    ]),casing)
     const canvas=document.createElement('canvas')
     canvas.width=384;canvas.height=152
     this.ctx=canvas.getContext('2d')
     this.screen=new T.CanvasTexture(canvas)
     this.screen.colorSpace=T.SRGBColorSpace
-    part(nav,new T.PlaneGeometry(.162,.064),new T.MeshBasicMaterial({map:this.screen}),0,0,.0212)
+    this.screen.anisotropy=4
+    part(nav,new T.PlaneGeometry(.188,.074),new T.MeshBasicMaterial({map:this.screen}),0,0,.0193)
 
     // A small cut-out conifer on a string swings about the mirror stem.
     this.pivot=group(parent,-.014,.604,-.141)
@@ -92,15 +129,19 @@ export class RallyCabin {
       [-5,57],[-5,50],[-24,52],[-13,33],[-19,35],[-8,19],[-13,20]])
       outline.lineTo(x*.001,-y*.001)
     outline.closePath()
-    const scent=new T.MeshStandardMaterial({color:0x184531,roughness:.87,side:T.DoubleSide})
+    const map=pineTag(),geo=new T.ShapeGeometry(outline)
+    const uv=geo.attributes.uv
+    for(let i=0;i<uv.count;i++)uv.setXY(i,.5+uv.getX(i)/.048,1+uv.getY(i)/.057)
+    const scent=new T.MeshStandardMaterial({map,emissiveMap:map,emissive:0x474240,roughness:.87,side:T.DoubleSide})
     scent.onBeforeCompile=shade
-    const tag=part(this.pivot,new T.ShapeGeometry(outline),scent,0,-.052,0)
+    const tag=part(this.pivot,geo,scent,0,-.052,0)
     tag.rotation.y=-.54
     this.omega=0
     this.pitch=0
   }
 
   update(vehicle,dt) {
+    this.updateConsole(vehicle)
     const r=this.pivot.rotation
     // Substep to keep the damped pendulum stable on long frames.
     for(let t=dt;t>0;t-=1/90) {
@@ -118,23 +159,32 @@ export class RallyCabin {
     if(this.key===key)return
     this.key=key
     const c=this.ctx
-    c.fillStyle='#14191e'
+    const accent=distance<=40?'#ff5319':distance<=110?'#ffb132':'#c1e6ff'
+    c.fillStyle='#0a1018'
     c.fillRect(0,0,384,152)
+    c.fillStyle='#283843'
+    c.fillRect(136,18,3,116)
+    for(let i=0;i<10;i++) {
+      c.fillStyle=i<Math.ceil(distance/50)?'#345061':accent
+      c.fillRect(158+i*22,125,17,6)
+    }
     c.save()
-    c.translate(77,76)
+    c.translate(64,76)
     c.scale(note.dir,1)
-    c.lineWidth=16
+    c.lineWidth=17
     c.lineCap='round';c.lineJoin='round'
-    c.strokeStyle=distance<=40?'#ff5319':distance<=110?'#ffb132':'#e4f7ff'
+    c.strokeStyle=accent
     c.beginPath();c.moveTo(-31,45);c.lineTo(-31,9)
     c.quadraticCurveTo(-31,-27,5,-27);c.lineTo(42,-27)
     c.moveTo(19,-49);c.lineTo(42,-27);c.lineTo(19,-5)
     c.stroke();c.restore()
     c.fillStyle='#f1f8ff'
-    c.font='bold 94px sans-serif'
-    c.fillText(distance,158,110,165)
-    c.font='bold 51px sans-serif'
-    c.fillText('м',331,110)
+    c.textAlign='right'
+    c.font='bold 96px Arial, sans-serif'
+    c.fillText(distance,320,103,163)
+    c.font='bold 48px Arial, sans-serif'
+    c.fillStyle=accent
+    c.fillText('м',373,103)
     this.screen.needsUpdate=true
   }
 }

@@ -69,7 +69,7 @@ export function rendering(renderer,scene,camera,mobile,mode='auto',lights,motion
     rt.texture.type=target.texture.type
   }
   composer.addPass(bloom)
-  const output=new NightOutput(camera,lights,target.texture.type,motion,mobile)
+  const output=new NightOutput(camera,lights,target.texture.type,motion)
   composer.addPass(output)
 
   const debug=new URLSearchParams(window.location.search).get('debug')==='1'

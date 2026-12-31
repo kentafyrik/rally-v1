@@ -103,7 +103,7 @@ export class Track {
     }
     const road = [1.7,3.3,bankStart]
     const extent = 19
-    const half = [.76,1.68,bankStart,4.89,5.16,5.45,5.79,6.12,bankCrest,6.8,7.15,bankEdge,9,12,extent]
+    const half = [.76,1.68,bankStart,4.81,4.98,5.15,5.33,5.52,5.74,5.96,6.2,bankCrest,6.8,7.15,bankEdge,9,12,extent]
     const symmetric = xs => [...xs.map(x=>-x).reverse(),0,...xs]
     const offsets = symmetric(half)
     const groundOffsets = symmetric([...road,extent])
@@ -126,27 +126,39 @@ export class Track {
         const side = Math.sign(x)
         const edge = Math.abs(x)
         const shoulder = T.MathUtils.smoothstep(edge,bankStart,bankCrest)
-        const back = T.MathUtils.smoothstep(edge,bankCrest,bankEdge)
-        const toe=T.MathUtils.smoothstep(edge,bankStart,5.64)
-        const lip=toe*(1-T.MathUtils.smoothstep(edge,5.75,bankCrest))
-        const height=.19*Math.sin(.34*j+side)+.12*Math.sin(.86*j+3*side)
-          +.085*Math.sin(1.92*j+side*4+x*6)
+        const toe=T.MathUtils.smoothstep(edge,bankStart,5.34)
+        const lip=toe*(1-T.MathUtils.smoothstep(edge,5.52,bankCrest))
+        // Two scales of plough debris break the smooth shoulder silhouette.
+        const crest=.36+.17*Math.sin(.34*j+side)+.13*Math.sin(.86*j+3*side)
+        const debris=.105*Math.sin(j*2.4+x*6)+.065*Math.cos(j*1.55+x*14)
         const ripple=.046*Math.sin(j*.19+side)+.022*Math.sin(j*.73+x)
-        const shelf=lip*(.24+height)
+        const shelf=lip*crest+debris*(1-shoulder)*T.MathUtils.smoothstep(edge,bankStart,4.98)
         const drift=.31*Math.sin(.14*j+side)+.22*Math.sin(.54*j+side*4)
         const lane=edge<bankStart ? centre : 0
         const shift=side*drift*T.MathUtils.smoothstep(edge,1.68,bankStart)*(1-shoulder)
         const across=x+lane+shift
-        const cut=edge===.76 ? -.024-.008*Math.sin(.64*j+x) : 0
+        const cut=edge===.76 ? -.037-.009*Math.sin(.64*j+x) : 0
         const v=s.p.clone().addScaledVector(s.right,across)
         v.y+=powderDepth(edge,shoulder)+shelf+shoulder*ripple+roadTexture(j,x)+cut
         positions.push(v.x,v.y,v.z)
         uv.push(.5+x/(2*bankStart),distance)
         profile.push(across,centre)
         const shade=1-.52*T.MathUtils.smoothstep(edge,6,10)
-          -.19*toe*(1-shoulder)-.10*(1-toe)*T.MathUtils.smoothstep(edge,3.7,bankStart)
+          -.11*toe*(1-shoulder)-.23*(1-toe)*T.MathUtils.smoothstep(edge,3.96,bankStart)
+          +.86*debris*lip
         colors.push(shade,shade,shade)
       })
+      // Measure U along each bank face. A horizontal projection would smear
+      // the scan precisely where the plough has cut the steepest ledges.
+      for(const side of [-1,1]) {
+        const mid=i*stride+half.length
+        let arc=bankStart
+        for(let j=4;j<=half.length;j++) {
+          const k=mid+side*j
+          arc+=Math.hypot(profile[2*k]-profile[2*(k-side)],positions[3*k+1]-positions[3*(k-side)+1])
+          uv[2*k]=.5+side*arc/(2*bankStart)
+        }
+      }
     }
     const geo = new T.BufferGeometry()
     geo.setAttribute('position',new T.Float32BufferAttribute(positions,3))

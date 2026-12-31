@@ -6,23 +6,25 @@ import { bankEdge } from './Track.js'
 const up=new T.Vector3(0,1,0)
 const lampOffset=bankEdge-.3
 const impactThreshold=2.5
-const amber=new T.Color(0xff9b42)
+const amber=new T.Color(0xffab57)
 const ice=new T.Color(0xc6e3ff)
 const lampIntensity=760
 
-function reflective(material,beams) {
+function reflective(material,beams,marker=false) {
+  material.customProgramCacheKey=()=>marker?'delineator':'bend-sign'
   material.side=T.DoubleSide
   material.metalness=0
   material.roughness=.75
   material.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,beams)
-    shader.vertexShader='varying vec3 reflector, foilNormal;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader='varying vec3 reflector, foilNormal; varying vec2 signPos;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
+      signPos=position.xy;
       foilNormal = normalize(mat3(modelMatrix*instanceMatrix)*normal);
       reflector = (modelMatrix*instanceMatrix*vec4(position,1.)).xyz;
     `)
     shader.fragmentShader=`
-      varying vec3 reflector, foilNormal;
+      varying vec3 reflector, foilNormal; varying vec2 signPos;
       uniform vec3 origin[2], aim[2];
       uniform float outerCone, innerCone, reach, strength;
     `+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
@@ -36,12 +38,27 @@ function reflective(material,beams) {
       vec3 c=diffuseColor.rgb;
       float red=smoothstep(.1,.45,c.r-max(c.g,c.b));
       float white=smoothstep(.25,.75,min(c.r,min(c.g,c.b)));
-      vec3 foil=mix(white*vec3(.70,.73,.76),vec3(1.,.016,.006),red);
-      totalEmissiveRadiance=min(.84,strength*beam)*foil;
+      ${marker ? `
+      // The original atlas only has a thin red diagonal. Use a full
+      // retroreflective insert that remains visible further down the road.
+      float h=signPos.y-.26*signPos.x;
+      float aa=clamp(fwidth(h)*.6,.009,.12);
+      float board=smoothstep(1.14-aa,1.14+aa,h);
+      float surround=1.-smoothstep(.19-aa,.19+aa,abs(h-1.74));
+      red=1.-smoothstep(.115-aa,.115+aa,abs(h-1.74));
+      white=.53*board*(1.-surround);
+      diffuseColor.rgb=mix(vec3(.026,.033,.037),vec3(.66,.70,.72),white);
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.006,.002),red);
+      ` : ''}
+      vec3 foil=mix(white*vec3(.49,.52,.55),vec3(1.,.008,.003),red);
+      // Restrict retroreflection to the painted foil, keeping the
+      // rest of the post darker than the snow even at grazing angles.
+      diffuseColor.rgb*=.56+.24*red;
+      totalEmissiveRadiance=min(.78,strength*beam)*foil;
     `).replace('#include <opaque_fragment>',`
       // Direct light can still saturate a nearby post. Scale RGB together
       // to keep the paint hue and stay below the .92 bloom threshold.
-      outgoingLight*=.90/max(.90,max3(outgoingLight));
+      outgoingLight*=.79/max(.79,max3(outgoingLight));
       #include <opaque_fragment>
     `)
   }
@@ -96,17 +113,22 @@ export class Roadside {
     glassGeometry.computeBoundingBox()
     const head=glassGeometry.boundingBox.getCenter(new T.Vector3())
     this.lamps=[]
+    // Fit an even number of lamps around the circuit. Otherwise two
+    // sodium lights can overlap right across the start/finish seam.
+    const lampPairs=Math.max(1,Math.round(track.samples.length/50))
+    const spacing=track.samples.length/(lampPairs*2)
+    let nextLamp=Math.round(spacing*.76)
     for(const s of track.samples) {
       if(s.i%10===0) for(const side of [-1,1]) place(posts,s,side*4.84,-side*.16,.695)
       if(s.i%5===0 && Math.abs(s.bend)>.46) {
         const turn=Math.sign(s.bend)
         place(turn>0?right:left,s,-turn*5.55,turn*.22,1.44)
       }
-      // Start in the warm pool, looking towards the first cold lamp.
-      if(s.i%25===3) {
-        const side=s.i%50===3?1:-1
+      if(s.i===nextLamp) {
+        const side=this.lamps.length%2===0?1:-1
+        nextLamp=Math.round(spacing*(1.76+this.lamps.length))
         const lamp=place(this.lamps,s,side*lampOffset,-side*Math.PI/2)
-        lamp.color=this.lamps.length%2 ? amber : ice
+        lamp.color=this.lamps.length%2 ? ice : amber
         lamp.target=s.p.clone().addScaledVector(s.right,side*2.35)
         lamp.head=head.clone().applyMatrix4(lamp.matrix)
         lamp.lit=true
@@ -121,7 +143,7 @@ export class Roadside {
     const marker=assets.signs.getObjectByName('Marker')
     const arrow=assets.signs.getObjectByName('Chevron')
     const foil=reflective(arrow.material.clone(),beams)
-    instance(marker.geometry.clone().scale(.65,1,1),foil,posts)
+    instance(marker.geometry.clone().scale(.70,1,1),reflective(marker.material.clone(),beams,true),posts)
     instance(arrow.geometry,foil,left)
     // Mirroring changes winding. Preserve the painted face and normal on both sides.
     const mirrored=arrow.geometry.clone().scale(-1,1,1)

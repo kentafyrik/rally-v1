@@ -14,7 +14,7 @@ function sleeve(parent,material) {
   const profile=[[.023,-.004],[.037,-.003],[.041,.001],[.042,.01],[.044,.016],[.042,.021],[.043,.026],
     [.052,.03],[.055,.04],[.053,.05],[.059,.061],[.061,.079],[.06,.09],[.065,.112],
     [.066,.15],[.068,.173],[.066,.194],[.071,.22],[.072,.257],[.074,.31],[.078,.42],[.079,.55]]
-  const geo=new T.LatheGeometry(profile.map(([r,z])=>new T.Vector2(r,z)),24)
+  const geo=new T.LatheGeometry(profile.map(([r,z])=>new T.Vector2(r*(.94-.105*smoothstep(z,.037,.18)),z)),24)
   const pos=geo.attributes.position
   for(let i=0;i<pos.count;i++) {
     const a=Math.atan2(pos.getX(i),pos.getZ(i)),y=pos.getY(i)
@@ -74,7 +74,7 @@ class Grip {
     }
     this.offset=new V(side*.026,.009,.095)
     this.tilt=new Q().setFromEuler(new T.Euler(.48,side*.28,0,'YXZ'))
-    this.elbow=new V(side*.29,-.34,.32)
+    this.elbow=new V(side*.221,-.414,.305)
   }
 
   // Turn with the shaft while the elbow can follow. At the end of a stroke
@@ -122,7 +122,7 @@ export class Driver {
     column.rotation.x=-.296
     this.wheel=wheel
     this.previous=0
-    const jacket=new T.MeshStandardMaterial({color:0x34393f,roughness:.89})
+    const jacket=new T.MeshStandardMaterial({color:0x292f35,roughness:.92})
     jacket.onBeforeCompile=shade
     const shells=[sleeve(column,jacket),sleeve(column,jacket)]
     // Attach while the rig is still at identity so all joint positions are

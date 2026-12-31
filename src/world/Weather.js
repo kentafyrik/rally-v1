@@ -57,9 +57,9 @@ function snowfall(scene,mobile,beams,lighting,motion) {
       layers.push(near,far,size*(.64+.72*random()),alpha*(.55+.45*random()))
     }
   }
-  layer(mobile?2550:5800,10,58,.073,.23) // dust
-  layer(mobile?1480:2900,1.9,21,.039,.28) // falling snow
-  layer(mobile?64:108,1.1,5.8,.061,.108) // defocused foreground
+  layer(mobile?4600:7600,7,48,.066,.32) // dust
+  layer(mobile?2950:4200,1.7,17,.034,.35) // falling snow
+  layer(mobile?85:132,1.05,5.8,.056,.118) // defocused foreground
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
@@ -78,7 +78,7 @@ function snowfall(scene,mobile,beams,lighting,motion) {
       varying vec4 flake;
       void main(){
         float range=band.y;
-        vec3 volume=vec3(1.7*range,min(18.,range*.56),1.7*range);
+        vec3 volume=vec3(1.7*range,min(14.,range*.54),1.7*range);
         vec3 forward=-vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
         vec3 center=cameraPosition+forward*range*.36;
         vec3 wind=vec3(1.5+position.y*1.8,-1.1-position.z*1.5,1.+position.x);
@@ -104,13 +104,13 @@ function snowfall(scene,mobile,beams,lighting,motion) {
           beam=max(beam,cone*(1.-smoothstep(.35*reach,reach,length(ray))));
         }
         beam=min(1.,beam*strength);
-        vec3 light=vec3(.29,.34,.42)+beam*beamColor;
+        vec3 light=vec3(.44,.48,.55)+beam*beamColor*.87;
         for(int i=0;i<5;i++){
           vec3 d=world-lampPosition[i];
           float pool=1.-smoothstep(4.,190.,dot(d,d));
           light+=1.5*lampColor[i]*pool*(1.-smoothstep(0.,3.,d.y));
         }
-        flake=vec4(light,band.w*fade*(.85+gust.z*.53)*(1.+beam*.42));
+        flake=vec4(light,band.w*fade*(.95+gust.z*.42)*(1.+beam*.42));
         gl_Position=projectionMatrix*p;
         float width=clamp(pixels*band.z/depth,2.,max(2.,pixels*.031));
         // Reproject the same flake, including wind and head rotation. A fixed
@@ -118,8 +118,8 @@ function snowfall(scene,mobile,beams,lighting,motion) {
         vec3 old=(lastView*vec4(world-wind*frameTime,1.)).xyz;
         vec2 motion=p.xy/depth-old.xy/max(.1,-old.z);
         float dist=length(motion);
-        float trail=frameTime>0. ? dist*.5*pixels*projectionMatrix[1][1]*.014/frameTime : 0.;
-        trail=min(trail,min(pixels*.046,width*7.));
+        float trail=frameTime>0. ? dist*.5*pixels*projectionMatrix[1][1]*.009/frameTime : 0.;
+        trail=min(trail,min(pixels*.031,width*4.6));
         gl_PointSize=width+trail;
         streak=vec3(dist>.00001?motion/dist:vec2(1.,0.),gl_PointSize/width);
         flake.a*=inversesqrt(1.+.34*trail/width);
@@ -153,7 +153,7 @@ function snowfall(scene,mobile,beams,lighting,motion) {
 export class Weather {
   constructor(scene,mobile,beams,lighting) {
     scene.background = new T.Color('#101a29')
-    scene.fog = new T.FogExp2('#1d2733',.021)
+    scene.fog = new T.FogExp2('#141e30',.0165)
     scene.add(new T.HemisphereLight(0xd5e6ff,0x6b645e,.18))
     const moon = new T.DirectionalLight(0xc4daf7,.105)
     moon.position.set(30,60,-40)

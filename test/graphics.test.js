@@ -44,6 +44,8 @@ test('mobile scene buffers keep the canvas resolution at low FPS and after rotat
     assert.deepEqual(renderer.size,[width,height])
     const output=composer.passes.at(-1)
     assert.equal(output.needsSwap,false)
+    assert.deepEqual(output.uniforms.pixelSize.value.toArray(),[1/width,1/height])
+    assert.equal(output.quad.material.uniforms.sceneColor,undefined)
     assert.deepEqual([output.mist.width,output.mist.height],[Math.ceil(width/4),Math.ceil(height/4)])
     assert.equal(output.quad.material.uniforms.lampColor,road.lighting.lampColor)
     assert.equal(output.quad.material.uniforms.strength,lights.beams.strength)
@@ -179,17 +181,17 @@ test('reflectors receive world-space headlight directions and turn off with head
   assert.equal(lights.haze.material.depthWrite,false)
   const lowGlow=lights.haze.material.uniforms.gain.value
   for(const lamp of lights.lights) {
-    assert.equal(lamp.color.getHex(),0xffd448)
+    assert.equal(lamp.color.getHex(),0xffdb6e)
     assert.equal(lamp.decay,2)
     assert.equal(lamp.penumbra,.96)
-    assert.equal(lamp.intensity,420)
+    assert.equal(lamp.intensity,640)
     assert.equal(lamp.map,lights.low)
   }
   assert.ok(lights.beams.origin.value[0].x>39)
   assert.ok(lights.beams.aim.value.every(v=>v.x<-.99))
   const low=lights.beams.reach.value
   lights.update(2)
-  assert.ok(lights.lights.every(light=>light.intensity===900 && light.map===lights.high))
+  assert.ok(lights.lights.every(light=>light.intensity===1150 && light.map===lights.high))
   const brightness=(map,y)=>map.image.data[4*(map.image.width*y+64)]
   assert.ok(brightness(lights.low,76)<brightness(lights.high,76)*.1)
   assert.ok(brightness(lights.low,64)>brightness(lights.low,40))
@@ -204,8 +206,8 @@ test('reflectors receive world-space headlight directions and turn off with head
   assert.ok(lights.lights.every(light=>light.intensity===0))
 })
 
-function fixture(world) {
-  const samples=Array.from({length:300},(_,i)=>({
+function fixture(world,count=300) {
+  const samples=Array.from({length:count},(_,i)=>({
     p:new T.Vector3(0,0,-i*1.6),right:new T.Vector3(1,0,0),i,bend:0
   }))
   const signs=new T.Group()
@@ -241,11 +243,24 @@ test('soft halos and spots share the transformed glass centre on either side of 
     assert.ok(road.pool[i].position.equals(centre))
     const color=new T.Color()
     road.halos.getColorAt(i,color)
-    assert.equal(color.getHex(),i===0?0xff9b42:0xc6e3ff)
+    assert.equal(color.getHex(),i===0?0xc6e3ff:0xffab57)
     assert.equal(road.pool[i].color.getHex(),color.getHex())
     road.batches.find(batch=>batch.lit).mesh.getColorAt(i,color)
     assert.equal(road.pool[i].color.getHex(),color.getHex())
     assert.deepEqual(new T.Vector3().setFromMatrixScale(matrix).toArray(),[15,10,1])
+  }
+})
+
+test('lamp spacing and alternating colour survive a fractional final interval',()=>{
+  for(const count of [304,325,349,3904]){
+    const {road}=fixture(null,count)
+    const lamps=road.lamps
+    for(const [i,light] of lamps.entries()){
+      const next=lamps[(i+1)%lamps.length]
+      const gap=(light.head.z-next.head.z+count*1.6)%(count*1.6)
+      assert.ok(gap>=35 && gap<=45,'gap at lamp '+i+' was '+gap)
+      assert.notEqual(light.color.getHex(),next.color.getHex())
+    }
   }
 })
 
@@ -463,7 +478,7 @@ test('motion exposure reprojects world points and skips the first frame and resp
   const previous=p.clone().project(camera)
   camera.position.z-=.35
   camera.rotation.y=.012
-  assert.ok(Math.abs(draw()-1.02)<1e-6)
+  assert.ok(Math.abs(draw()-.30)<1e-6)
   const reconstructed=p.clone().project(camera).applyMatrix4(output.uniforms.toPrevious.value)
   assert.ok(reconstructed.distanceTo(previous)<1e-6)
   camera.position.z-=25

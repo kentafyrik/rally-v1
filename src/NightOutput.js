@@ -19,7 +19,6 @@ function scattering(camera,lights,depth) {
     name:'Snow mist',depthTest:false,depthWrite:false,
     uniforms:{
       ...lights,...depth,eyeMatrix:{value:camera.matrixWorld},
-      sceneColor:{value:null},softRadius:{value:new T.Vector2()},
       inverseProjection:{value:camera.projectionMatrixInverse}
     },
     vertexShader:`
@@ -40,8 +39,6 @@ function scattering(camera,lights,depth) {
     fragmentShader:`
       ${depthShader}
       uniform mat4 eyeMatrix;
-      uniform sampler2D sceneColor;
-      uniform vec2 softRadius;
       uniform vec3 lampPosition[5], lampColor[5], beamColor;
       uniform float strength;
       varying vec2 screen;
@@ -68,25 +65,20 @@ function scattering(camera,lights,depth) {
           vec3 offset=eyeMatrix[3].xyz-lampPosition[i];
           float fade=1.-smoothstep(20.,95.,length(offset));
           if(fade>0.){
-            float shaft=volume(offset+vec3(0.,2.4,0.),ray,vec3(6.,7.,6.),depth);
-            float veil=volume(offset+vec3(0.,4.8,0.),ray,vec3(16.,5.6,16.),depth);
-            fog+=lampColor[i]*fade*(.16*shaft+.064*veil);
+            float shaft=volume(offset+vec3(0.,2.4,0.),ray,vec3(5.6,7.8,5.6),depth);
+            float veil=volume(offset+vec3(0.,4.8,0.),ray,vec3(13.,5.,13.),depth);
+            fog+=lampColor[i]*fade*(.102*shaft+.017*veil);
           }
         }
         if(strength>0.){
           float high=smoothstep(1.,1.55,strength);
           float nearBeam=volume(beamEye-vec3(0.,0.,10.),beamRay,vec3(4.8,1.35,9.),depth);
           float farBeam=volume(beamEye-vec3(0.,.25,21.+high*9.),beamRay,vec3(7.,2.1,18.+high*7.),depth);
-          fog+=beamColor*strength*(.115*nearBeam+.21*farBeam);
+          fog+=beamColor*strength*(.025*nearBeam+.046*farBeam);
         }
-        // Low-frequency spill from lit snow and branches shares the fog
-        // target. Limit isolated highlights before they can form bright blocks.
-        vec2 a=softRadius, b=vec2(a.x,-a.y);
-        vec3 scatter=min(vec3(1.2),texture2D(sceneColor,screen+a).rgb)
-                    +min(vec3(1.2),texture2D(sceneColor,screen-a).rgb)
-                    +min(vec3(1.2),texture2D(sceneColor,screen+b).rgb)
-                    +min(vec3(1.2),texture2D(sceneColor,screen-b).rgb);
-        gl_FragColor=vec4(fog+.036*scatter,1.);
+        // Mist comes from local light volumes only. Never mix a blurred
+        // copy of the road into its own colour across the whole screen.
+        gl_FragColor=vec4(fog,1.);
       }`
   })
 }
@@ -94,7 +86,7 @@ function scattering(camera,lights,depth) {
 // Composite in linear light before ACES. Full-resolution depth keeps the
 // softened mist off the dashboard even where the low-res samples cross it.
 export class NightOutput extends OutputPass {
-  constructor(camera,lights,type,motion,mobile) {
+  constructor(camera,lights,type,motion) {
     super()
     this.needsSwap=false
     this.camera=camera
@@ -106,7 +98,7 @@ export class NightOutput extends OutputPass {
     this.mist=new T.WebGLRenderTarget(1,1,{type,depthBuffer:false})
     this.quad=new FullScreenQuad(scattering(camera,lights,depth))
     Object.assign(this.uniforms,depth,{mistMap:{value:this.mist.texture},useMist:{value:false},
-      toPrevious:{value:new T.Matrix4()},shutter:{value:0}})
+      pixelSize:{value:new T.Vector2()},toPrevious:{value:new T.Matrix4()},shutter:{value:0}})
     this.material.fragmentShader=this.material.fragmentShader
       .replace('void main() {',`
         ${depthShader}
@@ -114,22 +106,20 @@ export class NightOutput extends OutputPass {
         uniform bool useMist;
         uniform mat4 toPrevious;
         uniform float shutter;
+        uniform vec2 pixelSize;
         vec3 exposure(vec3 color,float depth,float field){
           if(shutter<=0. || field<=0.)return color;
           vec4 previous=toPrevious*vec4(vUv*2.-1.,depth*2.-1.,1.);
           vec2 motion=(previous.xy/max(.001,previous.w)-(vUv*2.-1.))*.5*shutter*field;
-          // Symmetric shutter. Cap fast spins and stop the taps at pillars.
-          float span=length(motion);
-          if(span<.0008)return color;
-          vec2 d=motion*min(.25,.006/max(span,.0001));
-          vec2 a=d*step(1.5,viewDepth(vUv+2.*d));
-          vec2 b=d*step(1.5,viewDepth(vUv-2.*d));
-          ${mobile ? `
-          vec3 taps=texture2D(tDiffuse,vUv+1.35*a).rgb+texture2D(tDiffuse,vUv-1.35*b).rgb;
-          return .4*color+.3*taps;` : `
-          vec3 inner=texture2D(tDiffuse,vUv+a).rgb+texture2D(tDiffuse,vUv-b).rgb;
-          vec3 outer=texture2D(tDiffuse,vUv+2.*a).rgb+texture2D(tDiffuse,vUv-2.*b).rgb;
-          return .26*color+.22*inner+.15*outer;`}
+          // Limit the blur in physical pixels, including on Retina screens.
+          // The screen centre and the car remain at their native resolution.
+          float span=length(motion/pixelSize);
+          if(span<.75)return color;
+          vec2 d=motion*min(.33,2.0/span);
+          vec2 a=d*step(1.5,viewDepth(vUv+d));
+          vec2 b=d*step(1.5,viewDepth(vUv-d));
+          vec3 taps=texture2D(tDiffuse,vUv+a).rgb+texture2D(tDiffuse,vUv-b).rgb;
+          return .68*color+.16*taps;
         }
         void main() {`)
       .replace('// tone mapping',`
@@ -137,34 +127,33 @@ export class NightOutput extends OutputPass {
           float depth=texture2D(sceneDepth,vUv).r;
           float world=smoothstep(1.5,2.8,linearDepth(depth));
           if(world>0.){
-            vec2 offset=vUv-vec2(.5,.61);
-            float edge=smoothstep(.005,.19,dot(offset,offset));
+            vec2 offset=vUv-vec2(.5,.40);
+            float edge=smoothstep(.036,.24,dot(offset,offset));
             vec3 outside=exposure(gl_FragColor.rgb,depth,world*edge);
             vec4 haze=texture2D(mistMap,vUv);
-            gl_FragColor.rgb=mix(gl_FragColor.rgb,.89*outside+haze.rgb/max(.25,haze.a),world);
+            gl_FragColor.rgb=mix(gl_FragColor.rgb,outside+haze.rgb/max(.25,haze.a),world);
           }
         }
         vec3 col=gl_FragColor.rgb;
         float luma=dot(col,vec3(.2126,.7152,.0722));
-        col*=mix(vec3(.99,1.,1.05),vec3(1.06,1.,.94),smoothstep(.012,.21,luma));
-        col=mix(col,vec3(luma),.08+.13*smoothstep(.5,2.,luma));
-        col/=1.+.11*max(0.,luma-.32);
+        col*=mix(vec3(.99,1.,1.05),vec3(1.026,1.,.995),smoothstep(.012,.21,luma));
+        col=mix(col,vec3(luma),.032+.09*smoothstep(.5,2.,luma));
+        col/=1.+.065*max(0.,luma-.65);
         vec2 lens=vUv-.5;
-        gl_FragColor.rgb=col*(1.06-.52*dot(lens,lens));`)
+        gl_FragColor.rgb=col*(1.03-.56*dot(lens,lens));`)
   }
 
   setSize(width,height) {
+    this.uniforms.pixelSize.value.set(1/width,1/height)
     this.mist.setSize(Math.ceil(width/4),Math.ceil(height/4))
-    this.quad.material.uniforms.softRadius.value.set(1.6/width,1.6/height)
   }
 
   render(renderer,writeBuffer,readBuffer,dt,mask) {
     this.uniforms.sceneDepth.value=readBuffer.depthTexture
     this.uniforms.useMist.value=!!readBuffer.depthTexture
     if(readBuffer.depthTexture) {
-      this.quad.material.uniforms.sceneColor.value=readBuffer.texture
       const seconds=this.motion?.frameTime.value
-      this.uniforms.shutter.value=seconds>0 ? .017/seconds:0
+      this.uniforms.shutter.value=seconds>0 ? .005/seconds:0
       if(seconds>0) {
         const camera=this.camera
         this.uniforms.toPrevious.value.copy(camera.projectionMatrix)

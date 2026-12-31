@@ -32,7 +32,7 @@ export class CarInterior {
     this.fill=light
     this.baseFill=fill.clone()
     this.lighting=lighting
-    this.mirrors=new Mirrors(lighting,powder)
+    this.mirrors=new Mirrors(lighting,powder,assets.ruts)
     this.glass=new Windshield(parent,anisotropy,lighting)
     this.driver=new Driver(parent,assets,cabinShade)
     this.wheel=this.driver.wheel
@@ -42,6 +42,13 @@ export class CarInterior {
       if(!mesh.isMesh)continue
       const type=mesh.name.split('_')[0]
       const mat=mesh.material
+      // Provide headroom above the helmet. Ease the headliner and its
+      // trim upward together, keeping the mirror and its pivot fixed.
+      const pos=mesh.geometry.attributes.position
+      for(let i=0;i<pos.count;i++) {
+        const y=pos.getY(i)
+        if(y>1.194)pos.setY(i,y+.018*T.MathUtils.smoothstep(y,1.194,1.24))
+      }
       if(mat.name!=='BMWE36_paint')mat.onBeforeCompile=cabinShade
       if(type==='Wheel') {
         bmw.remove(mesh)
@@ -73,7 +80,7 @@ export class CarInterior {
         mat.emissive.set(0xff6a00)
         mat.emissiveIntensity=.009
       }
-      if(mat.name==='BMWE36_int') mat.emissiveIntensity=.36
+      if(mat.name==='BMWE36_int') mat.emissiveIntensity=.075
       if(mat.name==='BMWE36_paint') mat.emissive.set(0x240909)
       trim(mesh,assets,cabinShade)
       mat.metalness=Math.min(mat.metalness,.18)
@@ -86,7 +93,7 @@ export class CarInterior {
     const distance=this.fill.parent.position.distanceTo(lampPosition.value[0])
     const bounce=1-T.MathUtils.smoothstep(distance,7,22)
     this.fill.color.copy(this.baseFill).lerp(lampColor.value[0],bounce*.64)
-    this.fill.intensity=(lights ? .125 : .08)+.19*bounce
+    this.fill.intensity=(lights ? .074 : .042)+.228*bounce
     this.cockpit.update(vehicle,dt)
     this.mirrors.update(vehicle,dt)
     this.glass.update(dt,wipers,vehicle,lights)

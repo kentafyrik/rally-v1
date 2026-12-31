@@ -45,10 +45,13 @@ for (const [profile,limit,lods,budget] of [['mobile',1024,[1,2],55000],['desktop
 }
 
 const winter=output+'/winter/'
-for(const file of ['road/ruts.png','road/packed.png','road/banks.png','road/powder.png','crowns.png','dash.webp','leather.webp']) {
-  const {width,height,channels}=await sharp(winter+file).metadata()
-  assert.ok(Math.max(width,height)<=1024,file)
-  if(file.endsWith('.png'))assert.equal(channels,4,file)
+for(const [file,w,h,channels] of [
+  ['road/ruts.webp',1024,2048,4],['road/packed.webp',1024,1024,4],
+  ['road/banks.webp',384,1024,4],['road/powder.webp',1024,1024,4],
+  ['crowns.png',768,512,4],['dash.webp',512,512,3],['leather.webp',512,512,3]
+]) {
+  const meta=await sharp(winter+file).metadata()
+  assert.deepEqual([meta.width,meta.height,meta.channels],[w,h,channels],file)
 }
 for(const model of ['driver','wheel','lantern','thicket']) {
   const root=(await io.read(winter+model+'.glb')).getRoot()

@@ -4,14 +4,17 @@ import { filtered } from './world/textures.js'
 
 export const graphicsProfile = ua => /iPhone|iPad|iPod|Android/i.test(ua) ? 'mobile' : 'desktop'
 
-export async function loadAssets(profile,anisotropy) {
+export async function loadAssets(profile,anisotropy,maxAnisotropy=anisotropy) {
   const base = import.meta.env.BASE_URL+'assets/'+profile+'/'
   const winter=import.meta.env.BASE_URL+'winter/'
   const models = new GLTFLoader()
+  // The road is viewed at grazing angles. Keep this extra sampling
+  // budget away from the tree canopy and the dashboard atlas.
+  const roadFilter=Math.min(maxAnisotropy,anisotropy*2)
   const textures = new T.TextureLoader()
   const result = {}
-  async function texture(path) {
-    const map = filtered(await textures.loadAsync(path),anisotropy)
+  async function texture(path,filter=anisotropy) {
+    const map = filtered(await textures.loadAsync(path),filter)
     map.colorSpace=T.NoColorSpace
     map.wrapS=map.wrapT=T.RepeatWrapping
     return map
@@ -27,12 +30,12 @@ export async function loadAssets(profile,anisotropy) {
       result[name]=(await models.loadAsync(dir+name+'.glb')).scene
     }),
     ...['powder','banks','packed','ruts'].map(async name=>{
-      result[name]=await texture(winter+'road/'+name+'.png')
+      result[name]=await texture(winter+'road/'+name+'.webp',roadFilter)
     }),
     ...['dash','leather'].map(async name=>{
       result[name]=await texture(winter+name+'.webp')
     }),
-    texture(base+'Ice003_nor.png').then(normal=>{result.Ice003={normal}})
+    texture(base+'Ice003_nor.png',roadFilter).then(normal=>{result.Ice003={normal}})
   ])
   const seen=new Set()
   for(const name of modelNames)result[name].traverse(node=>{
