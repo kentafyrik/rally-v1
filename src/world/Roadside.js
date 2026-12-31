@@ -4,7 +4,7 @@ import { Glow } from './Glow.js'
 import { bankEdge } from './Track.js'
 
 const up=new T.Vector3(0,1,0)
-const lampOffset=bankEdge-.3
+const lampOffset=bankEdge-.96
 const impactThreshold=2.5
 const amber=new T.Color(0xffab57)
 const ice=new T.Color(0xc6e3ff)
@@ -70,8 +70,21 @@ function lampMaterial(glass) {
     transparent:glass,opacity:glass ? .83:1,depthWrite:!glass,
     side:glass?T.DoubleSide:T.FrontSide,
     color:glass?0xffefd2:0x56606a,metalness:glass?0:.46,roughness:glass?.32:.67,
-    emissive:glass?0xffffff:0,emissiveIntensity:glass?4.2:0
+    emissive:glass?0xffffff:0,emissiveIntensity:glass?6.5:0
   })
+  if(!glass) {
+    // An upward-facing edge under the luminaire catches a sliver of
+    // its own light. Unlit poles use a black instance colour.
+    material.onBeforeCompile=shader=>{
+      shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        #ifdef USE_COLOR
+          float edge=1.-abs(dot(normal,normalize(vViewPosition)));
+          totalEmissiveRadiance=vColor.rgb*(.038+.17*edge*edge);
+          diffuseColor.rgb=diffuse;
+        #endif
+      `)
+    }
+  }
   // Instance colour normally affects the albedo only, not the bulb filament.
   if(glass)material.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',`
@@ -98,6 +111,7 @@ export class Roadside {
       scene.add(mesh)
     }
     const posts=[],left=[],right=[]
+    this.unlit=new T.Color(0)
     const form=new T.Object3D()
     function place(list,s,offset,angle,scale=1) {
       form.position.copy(s.p).addScaledVector(s.right,offset)
@@ -233,14 +247,14 @@ export class Roadside {
         const matrix=item.matrix
         const e=matrix.elements
         if ((position.x-e[12])**2+(position.z-e[14])**2>=145**2)continue
-        if(lit)mesh.setColorAt(mesh.count,item.color)
+        if(item.color)mesh.setColorAt(mesh.count,item.lit?item.color:this.unlit)
         mesh.setMatrixAt(mesh.count++,matrix)
       }
       if(!mesh.count)continue
       mesh.instanceMatrix.clearUpdateRanges()
       mesh.instanceMatrix.addUpdateRange(0,mesh.count*16)
       mesh.instanceMatrix.needsUpdate=true
-      if(lit)mesh.instanceColor.needsUpdate=true
+      if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true
     }
     for(const lamp of this.lamps) lamp.distance=lamp.lit?lamp.head.distanceToSquared(position):Infinity
     const halos=this.halos

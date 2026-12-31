@@ -59,7 +59,7 @@ function snowfall(scene,mobile,beams,lighting,motion) {
   }
   layer(mobile?4600:7600,7,48,.066,.32) // dust
   layer(mobile?2950:4200,1.7,17,.034,.35) // falling snow
-  layer(mobile?85:132,1.05,5.8,.056,.118) // defocused foreground
+  layer(mobile?85:132,1.05,5.8,.061,.145) // defocused foreground
   const geo=new T.BufferGeometry()
   geo.setAttribute('position',new T.Float32BufferAttribute(seeds,3))
   geo.setAttribute('band',new T.Float32BufferAttribute(layers,4))
@@ -104,7 +104,7 @@ function snowfall(scene,mobile,beams,lighting,motion) {
           beam=max(beam,cone*(1.-smoothstep(.35*reach,reach,length(ray))));
         }
         beam=min(1.,beam*strength);
-        vec3 light=vec3(.44,.48,.55)+beam*beamColor*.87;
+        vec3 light=vec3(.40,.45,.52)+beam*beamColor*.82;
         for(int i=0;i<5;i++){
           vec3 d=world-lampPosition[i];
           float pool=1.-smoothstep(4.,190.,dot(d,d));
@@ -134,7 +134,7 @@ function snowfall(scene,mobile,beams,lighting,motion) {
         // Analytic falloff stays round even when a flake is only two
         // pixels wide and a sprite's coarsest mip would fill the whole quad.
         float edge=max(0.,1.-dot(uv,uv));
-        float a=flake.a*edge*edge;
+        float a=flake.a*edge*edge*(.82+.18*edge);
         #ifdef TONE_MAPPING
           a=min(.48,a*2.6);
         #endif

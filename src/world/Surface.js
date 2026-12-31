@@ -102,10 +102,10 @@ export function snowMaterial({powder,packed,banks,ruts,Ice003},width,length) {
       #include <lights_fragment_end>
       // Limit glare by incident light so albedo survives in both beam pools.
       float nearField=smoothstep(2.,10.,vViewPosition.z);
-      reflectedLight.directDiffuse*=mix(.14,1.14,nearField);
+      reflectedLight.directDiffuse*=mix(.16,1.25,nearField);
       float lit=max3(reflectedLight.directDiffuse);
       vec3 scatter=lit*vec3(.85,.90,1.);
-      reflectedLight.directDiffuse=mix(reflectedLight.directDiffuse,scatter,.18);
+      reflectedLight.directDiffuse=mix(reflectedLight.directDiffuse,scatter,.105);
       reflectedLight.directDiffuse/=1.+lit*mix(.79,.41,nearField)/snowLight;
       reflectedLight.directSpecular*=.47+3.1*rut;
       // Grazing reflection on glazed snow, modulated by incident light.

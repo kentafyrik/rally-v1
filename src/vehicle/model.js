@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Glow } from '../world/Glow.js'
 
-const halogen=0xffdb6e
+const halogen=0xffd260
 
 // Project a soft dipped cutoff and a long central hotspot. Both headlights
 // share a single precomputed cookie for each mode, without shadow cameras rendering.

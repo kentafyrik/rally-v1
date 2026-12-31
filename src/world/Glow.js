@@ -18,6 +18,9 @@ export class Glow extends T.InstancedMesh {
             lightColor*=instanceColor;
           #endif
           vec4 center=modelViewMatrix*instanceMatrix[3];
+          // Draw the scattering layer just in front of its housing.
+          // Preserve its screen centre and let the cabin and trees occlude it.
+          center.xyz*=1.-min(.06,.36/max(1.,-center.z));
           center.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
           radial=uv*2.-1.;
           fade=1.-smoothstep(32.,128.,-center.z);
@@ -30,9 +33,9 @@ export class Glow extends T.InstancedMesh {
         varying float fade;
         void main() {
           float r2=dot(radial,radial);
-          float core=exp2(-225.*r2);
+          float core=exp2(-340.*r2);
           float mist=exp2(-6.*r2)*(1.-smoothstep(.5,1.,r2));
-          float alpha=gain*fade*(.53*mist+.63*core+.16*exp2(-26.*r2));
+          float alpha=gain*fade*(.54*mist+1.36*core+.28*exp2(-32.*r2));
           // Direct canvas rendering blends after the sRGB transfer.
           #ifdef TONE_MAPPING
             alpha=.62*sqrt(alpha)+1.3*alpha;

@@ -18,12 +18,58 @@ function sleeve(parent,material) {
   const pos=geo.attributes.position
   for(let i=0;i<pos.count;i++) {
     const a=Math.atan2(pos.getX(i),pos.getZ(i)),y=pos.getY(i)
-    const ripple=smoothstep(y,.008,.048)*(.003*Math.sin(a*6+y*29)+.002*Math.sin(a*3-y*34))
+    const fold=Math.sin(y*101+2*Math.sin(a*2+y*17))
+    const ripple=smoothstep(y,.008,.048)*(.004*Math.sin(a*6+y*29)+.003*Math.sin(a*3-y*34)+.004*fold)
     pos.setXYZ(i,pos.getX(i)+ripple*Math.sin(a),y+2*ripple,pos.getZ(i)+ripple*Math.cos(a))
   }
   geo.computeVertexNormals()
   geo.rotateX(Math.PI/2)
   return part(parent,geo,material)
+}
+
+// A single recessed horn button. Paint the alloy rim, screws and
+// compass insignia once, so the entire face rotates with the steering shaft.
+function hornButton(wheel,shade) {
+  const canvas=document.createElement('canvas')
+  canvas.width=canvas.height=256
+  const c=canvas.getContext('2d')
+  c.translate(128,128)
+  const disc=(r,color)=>{
+    c.fillStyle=color
+    c.beginPath()
+    c.arc(0,0,r,0,Math.PI*2)
+    c.fill()
+  }
+  disc(128,'#76787a')
+  disc(122,'#18191b')
+  disc(83,'#08090b')
+  disc(76,'#afb8bf')
+  disc(71,'#283944')
+  for(let i=0;i<6;i++) {
+    c.rotate(Math.PI/3)
+    c.save()
+    c.translate(0,101)
+    disc(12,'#08080a')
+    disc(9,'#b9b8b4')
+    disc(4,'#373331')
+    c.restore()
+  }
+  for(let i=0;i<4;i++) {
+    c.fillStyle=i===0?'#ff7315':'#cddae2'
+    c.beginPath()
+    c.moveTo(0,-64)
+    c.lineTo(17,-4)
+    c.lineTo(0,0)
+    c.lineTo(-17,-4)
+    c.fill()
+    c.rotate(Math.PI/2)
+  }
+  const map=new T.CanvasTexture(canvas)
+  map.colorSpace=T.SRGBColorSpace
+  const mat=new T.MeshStandardMaterial({map,metalness:.28,roughness:.32,
+    emissiveMap:map,emissiveIntensity:.09,emissive:0xf6e1c5})
+  mat.onBeforeCompile=shade
+  part(wheel,new T.CircleGeometry(.035,32),mat,0,0,-.048)
 }
 
 class Grip {
@@ -122,7 +168,7 @@ export class Driver {
     column.rotation.x=-.296
     this.wheel=wheel
     this.previous=0
-    const jacket=new T.MeshStandardMaterial({color:0x292f35,roughness:.92})
+    const jacket=new T.MeshStandardMaterial({color:0x363e46,roughness:.83})
     jacket.onBeforeCompile=shade
     const shells=[sleeve(column,jacket),sleeve(column,jacket)]
     // Attach while the rig is still at identity so all joint positions are
@@ -134,6 +180,7 @@ export class Driver {
       node.material.onBeforeCompile=shade
       if(node.isSkinnedMesh)node.frustumCulled=false
     })
+    hornButton(wheel,shade)
     column.add(driver,wheel)
     this.update(0,0)
   }

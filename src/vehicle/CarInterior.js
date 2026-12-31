@@ -23,7 +23,10 @@ export class CarInterior {
     bmw.position.set(0,-.54,.065)
     parent.add(bmw)
     // Close the cutaway below the dash for the wider eye position.
-    box(parent,new T.MeshBasicMaterial({color:0x090808}),[1.63,.55,1.06],[0,-.22,-.38])
+    const lining=new T.MeshBasicMaterial({color:0x090808})
+    box(parent,lining,[1.63,.55,1.06],[0,-.22,-.38])
+    // Fill the gap between the sun visors and the roof trim.
+    box(parent,lining,[1.12,.058,.086],[0,.739,-.086])
     // Blend the instrument spill and reflected halogen into the existing fill.
     const fill=new T.Color(0xe9edff).lerp(new T.Color(0xff6a00),.09)
     const light=new T.PointLight(fill,.35,1.28,1.5)
@@ -31,6 +34,7 @@ export class CarInterior {
     parent.add(light)
     this.fill=light
     this.baseFill=fill.clone()
+    this.offset=new T.Vector3()
     this.lighting=lighting
     this.mirrors=new Mirrors(lighting,powder,assets.ruts)
     this.glass=new Windshield(parent,anisotropy,lighting)
@@ -90,10 +94,17 @@ export class CarInterior {
   update(vehicle,wipers,dt,angle,lights) {
     // Reuse the cabin light for snow bounce as the car passes a lamp.
     const {lampPosition,lampColor}=this.lighting
-    const distance=this.fill.parent.position.distanceTo(lampPosition.value[0])
-    const bounce=1-T.MathUtils.smoothstep(distance,7,22)
-    this.fill.color.copy(this.baseFill).lerp(lampColor.value[0],bounce*.64)
-    this.fill.intensity=(lights ? .074 : .042)+.228*bounce
+    const parent=this.fill.parent
+    const offset=this.offset.copy(lampPosition.value[0])
+    parent.worldToLocal(offset)
+    // Light enters from the windscreen then moves to the side window.
+    // Fade it before the pool switches to another lamp on the circuit.
+    const distance=Math.hypot(offset.x,offset.z)
+    const spill=(1-T.MathUtils.smoothstep(distance,5,18))*(1-T.MathUtils.smoothstep(offset.z,1,11))
+    this.fill.position.set(-.33+.23*spill*T.MathUtils.clamp(offset.x/5,-1,1),
+      .51+.10*spill,.096-.18*spill)
+    this.fill.color.copy(this.baseFill).lerp(lampColor.value[0],spill*.89)
+    this.fill.intensity=(lights ? .061 : .038)+.51*spill
     this.cockpit.update(vehicle,dt)
     this.mirrors.update(vehicle,dt)
     this.glass.update(dt,wipers,vehicle,lights)

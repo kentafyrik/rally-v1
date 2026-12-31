@@ -181,7 +181,7 @@ test('reflectors receive world-space headlight directions and turn off with head
   assert.equal(lights.haze.material.depthWrite,false)
   const lowGlow=lights.haze.material.uniforms.gain.value
   for(const lamp of lights.lights) {
-    assert.equal(lamp.color.getHex(),0xffdb6e)
+    assert.equal(lamp.color.getHex(),0xffd260)
     assert.equal(lamp.decay,2)
     assert.equal(lamp.penumbra,.96)
     assert.equal(lamp.intensity,640)
@@ -529,4 +529,35 @@ test('windblown powder stays on the same road sections as the car advances',asyn
   assert.ok(Math.abs(centre.getX(6)-previous)<.1)
   assert.ok(centre.getY(6)>2 && centre.getY(6)<2.4)
   for(let i=0;i<24;i++)assert.ok(shape.getY(i)>=0 && shape.getY(i)<.21)
+})
+
+test('cabin spill follows the lit side of the car and fades after passing',async()=>{
+  const { CarInterior }=await import('../src/vehicle/CarInterior.js')
+  const car=new T.Group()
+  car.position.set(300,2,-7)
+  car.rotation.y=Math.PI/2
+  const lamp=new T.Vector3(),fill=new T.PointLight()
+  car.add(fill)
+  const idle={update(){}}
+  const interior=Object.assign(Object.create(CarInterior.prototype),{
+    lighting:{lampPosition:{value:[lamp]},lampColor:{value:[new T.Color(0xffab57)]}},
+    fill,offset:new T.Vector3(),baseFill:new T.Color(0xe9edff),
+    cockpit:idle,mirrors:idle,glass:idle,driver:idle,
+    needles:Object.fromEntries(['speedo','tacho','fuel','temp'].map(key=>[key,new T.Group()]))
+  })
+  const update=(x,z)=>{
+    lamp.copy(car.localToWorld(new T.Vector3(x,6,z)))
+    const original=lamp.clone()
+    interior.update({speed:18,rpm:3600,steer:0},false,1/60,540,1)
+    assert.ok(original.equals(lamp))
+    return fill.intensity
+  }
+  const base=update(-5,-30)
+  assert.ok(update(-5,-2)>base)
+  const left=fill.position.x
+  assert.ok(fill.color.r>fill.color.b)
+  update(5,-2)
+  assert.ok(fill.position.x>left)
+  assert.equal(update(5,12),base)
+  assert.ok(fill.color.equals(interior.baseFill))
 })

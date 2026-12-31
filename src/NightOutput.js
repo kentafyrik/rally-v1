@@ -67,14 +67,14 @@ function scattering(camera,lights,depth) {
           if(fade>0.){
             float shaft=volume(offset+vec3(0.,2.4,0.),ray,vec3(5.6,7.8,5.6),depth);
             float veil=volume(offset+vec3(0.,4.8,0.),ray,vec3(13.,5.,13.),depth);
-            fog+=lampColor[i]*fade*(.102*shaft+.017*veil);
+            fog+=lampColor[i]*fade*(.137*shaft+.018*veil);
           }
         }
         if(strength>0.){
           float high=smoothstep(1.,1.55,strength);
           float nearBeam=volume(beamEye-vec3(0.,0.,10.),beamRay,vec3(4.8,1.35,9.),depth);
           float farBeam=volume(beamEye-vec3(0.,.25,21.+high*9.),beamRay,vec3(7.,2.1,18.+high*7.),depth);
-          fog+=beamColor*strength*(.025*nearBeam+.046*farBeam);
+          fog+=beamColor*strength*(.032*nearBeam+.069*farBeam);
         }
         // Mist comes from local light volumes only. Never mix a blurred
         // copy of the road into its own colour across the whole screen.
